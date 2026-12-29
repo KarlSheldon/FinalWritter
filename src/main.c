@@ -1,0 +1,184 @@
+#include "fw.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void print_help(void)
+{
+    printf("FinalWritter %s (%s) - Amiga 68060 Word Processor (Final Copy II)\n", FW_VERSION, FW_DATE);
+    printf("Usage: FinalWritter [options] [document]\n");
+    printf("Screen Options (Final Copy II compatible):\n");
+    printf("  -WB                 Open on Workbench public screen (default)\n");
+    printf("  -CL, --rtg          Open custom CyberGraphX RTG screen\n");
+    printf("  -CN, --aga          Open custom native AGA screen\n");
+    printf("  --width <px>        Requested window/screen width (default 800)\n");
+    printf("  --height <px>       Requested window/screen height (default 600)\n");
+    printf("  --no-toolbar        Use built-in fallback toolbars instead of toolbar.library\n");
+    printf("Batch / Export / Scripting Options:\n");
+    printf("  --dump <out.ppm>    Render WYSIWYG workspace framebuffer to PPM file\n");
+    printf("  --stats             Print document statistics\n");
+    printf("  --spell             Run spell checker and report misspelled words\n");
+    printf("  --export-ps <out>   Export document to PostScript Level 2\n");
+    printf("  --export-txt <out>  Export document to plain ASCII\n");
+    printf("  --export-rtf <out>  Export document to Rich Text Format\n");
+    printf("  --export-ftxt <out> Export document to Amiga IFF FTXT\n");
+    printf("  --merge <csv> <out> Perform Print Merge with CSV data file\n");
+    printf("  --arexx <script>    Execute ARexx macro script\n");
+    printf("  --version           Show version and target info\n");
+    printf("  --help              Show this help message\n");
+}
+
+int main(int argc, char **argv)
+{
+    static FwApp app;
+    int i, rc = 0;
+    char err[160] = "";
+
+    fw_app_init(&app);
+    app.opts.display_mode = FW_DISP_WB;
+    app.opts.use_toolbar = 1;
+    app.opts.use_winmenu = 1;
+
+    if (argc == 0) {
+        fw_plat_parse_workbench(argv, &app.opts, &app.prefs);
+    } else {
+        for (i = 1; i < argc; i++) {
+            const char *a = argv[i];
+            if (strcmp(a, "-WB") == 0 || strcmp(a, "-wb") == 0) app.opts.display_mode = FW_DISP_WB;
+            else if (strcmp(a, "-CL") == 0 || strcmp(a, "-cl") == 0) app.opts.display_mode = FW_DISP_CL;
+            else if (strcmp(a, "-CN") == 0 || strcmp(a, "-cn") == 0) app.opts.display_mode = FW_DISP_CN;
+            else if (strcmp(a, "--rtg") == 0) app.opts.display_mode = FW_DISP_RTG;
+            else if (strcmp(a, "--aga") == 0) app.opts.display_mode = FW_DISP_AGA;
+            else if (strcmp(a, "--no-toolbar") == 0) app.opts.use_toolbar = 0;
+            else if (strcmp(a, "--width") == 0 && i + 1 < argc) app.opts.req_width = atoi(argv[++i]);
+            else if (strcmp(a, "--height") == 0 && i + 1 < argc) app.opts.req_height = atoi(argv[++i]);
+            else if (strcmp(a, "--dump") == 0 && i + 1 < argc) app.opts.dump_ppm = argv[++i];
+            else if (strcmp(a, "--stats") == 0) app.opts.batch_stats = 1;
+            else if (strcmp(a, "--spell") == 0) app.opts.batch_spell = 1;
+            else if (strcmp(a, "--export-ps") == 0 && i + 1 < argc) app.opts.export_ps = argv[++i];
+            else if (strcmp(a, "--export-txt") == 0 && i + 1 < argc) app.opts.export_txt = argv[++i];
+            else if (strcmp(a, "--export-rtf") == 0 && i + 1 < argc) app.opts.export_rtf = argv[++i];
+            else if (strcmp(a, "--export-ftxt") == 0 && i + 1 < argc) app.opts.export_ftxt = argv[++i];
+            else if (strcmp(a, "--merge") == 0 && i + 2 < argc) {
+                app.opts.merge_csv = argv[++i];
+                app.opts.merge_out = argv[++i];
+            }
+            else if (strcmp(a, "--arexx") == 0 && i + 1 < argc) app.opts.arexx_script = argv[++i];
+            else if (strcmp(a, "--version") == 0) app.opts.batch_version = 1;
+            else if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) app.opts.batch_help = 1;
+            else if (a[0] != '-') app.opts.input_file = a;
+        }
+    }
+
+    if (app.opts.batch_version) {
+        printf("FinalWritter %s (%s) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB)\n",
+               FW_VERSION, FW_DATE);
+        fw_app_free(&app);
+        return 0;
+    }
+    if (app.opts.batch_help) {
+        print_help();
+        fw_app_free(&app);
+        return 0;
+    }
+
+    if (app.opts.req_width >= 320) app.win_w = app.opts.req_width;
+    if (app.opts.req_height >= 200) app.win_h = app.opts.req_height;
+
+    if (app.opts.input_file) {
+        if (!fw_load_document_auto(&app.doc, app.opts.input_file, err, sizeof(err))) {
+            fprintf(stderr, "FinalWritter: %s\n", err);
+            fw_app_free(&app);
+            return 10;
+        }
+    } else {
+        fw_doc_insert_text(&app.doc, "Welcome to FinalWritter 1.0");
+        fw_doc_select_all(&app.doc);
+        fw_doc_apply_style(&app.doc, 2);
+        fw_doc_clear_sel(&app.doc);
+        fw_doc_move_cursor(&app.doc, FW_MOVE_DOC_END, 0);
+        fw_doc_split_para(&app.doc);
+        fw_doc_apply_style(&app.doc, 1);
+        fw_doc_insert_text(&app.doc,
+            "Clean-room Amiga 68060 word processor modeled on SoftWood Final Copy II, "
+            "using toolbar.library v47 window menus and docked toolbars.");
+        app.doc.modified = 0;
+    }
+
+    fw_layout_compute(&app.layout, &app.doc);
+
+    if (app.opts.arexx_script) {
+        char sum[160] = "";
+        int arc = fw_arexx_run_script(&app, app.opts.arexx_script, sum, sizeof(sum));
+        printf("%s\n", sum);
+        if (arc >= 10) rc = 10;
+        fw_layout_compute(&app.layout, &app.doc);
+    }
+
+    if (app.opts.batch_stats || app.opts.batch_spell || app.opts.export_ps ||
+        app.opts.export_txt || app.opts.export_rtf || app.opts.export_ftxt ||
+        app.opts.merge_csv || app.opts.dump_ppm || app.opts.arexx_script) {
+        if (app.opts.batch_stats) {
+            FwDocStats st;
+            fw_doc_compute_stats(&app.doc, &app.layout, &st);
+            printf("Document: %s\nPages: %d\nParagraphs: %d\nLines: %d\nWords: %d\nChars (spaces): %d\nChars (no spaces): %d\nGraphics: %d\n",
+                   app.doc.filename, st.pages, st.paragraphs, st.lines, st.words,
+                   st.chars_with_spaces, st.chars_no_spaces, st.graphics);
+        }
+        if (app.opts.batch_spell) {
+            int p = 0, c = 0, l = 0, misses = 0;
+            char w[64];
+            fw_spell_load_default(&app.dict);
+            while (fw_spell_find_next(&app.dict, &app.doc, p, c, &p, &c, &l, w, sizeof(w))) {
+                char sug[3][48];
+                int sc = fw_spell_suggest(&app.dict, w, sug, 3);
+                printf("SPELL MISS: '%s' (para %d col %d)", w, p + 1, c + 1);
+                if (sc > 0) printf(" -> suggest: %s", sug[0]);
+                printf("\n");
+                c += l;
+                misses++;
+                if (misses >= 30) break;
+            }
+            printf("Spell check complete: %d issue(s) found.\n", misses);
+        }
+        if (app.opts.export_txt) {
+            if (!fw_export_ascii(&app.doc, app.opts.export_txt, app.prefs.ascii_wrap_cols, err, sizeof(err))) {
+                fprintf(stderr, "ASCII export failed: %s\n", err); rc = 10;
+            } else printf("Exported ASCII: %s\n", app.opts.export_txt);
+        }
+        if (app.opts.export_ftxt) {
+            if (!fw_export_ftxt(&app.doc, app.opts.export_ftxt, err, sizeof(err))) {
+                fprintf(stderr, "FTXT export failed: %s\n", err); rc = 10;
+            } else printf("Exported FTXT: %s\n", app.opts.export_ftxt);
+        }
+        if (app.opts.export_rtf) {
+            if (!fw_export_rtf(&app.doc, app.opts.export_rtf, err, sizeof(err))) {
+                fprintf(stderr, "RTF export failed: %s\n", err); rc = 10;
+            } else printf("Exported RTF: %s\n", app.opts.export_rtf);
+        }
+        if (app.opts.export_ps) {
+            if (!fw_export_ps(&app.doc, &app.layout, app.opts.export_ps, err, sizeof(err))) {
+                fprintf(stderr, "PS export failed: %s\n", err); rc = 10;
+            } else printf("Exported PostScript: %s\n", app.opts.export_ps);
+        }
+        if (app.opts.merge_csv && app.opts.merge_out) {
+            int recs = 0;
+            if (!fw_print_merge(&app.doc, app.opts.merge_csv, app.opts.merge_out, 0, &recs, err, sizeof(err))) {
+                fprintf(stderr, "Print merge failed: %s\n", err); rc = 10;
+            } else printf("Print merged %d record(s) -> %s\n", recs, app.opts.merge_out);
+        }
+        if (app.opts.dump_ppm) {
+            fw_render(&app);
+            if (!fw_save_ppm(app.opts.dump_ppm, app.fb, app.win_w, app.win_h)) {
+                fprintf(stderr, "PPM dump failed: %s\n", app.opts.dump_ppm); rc = 10;
+            } else printf("Dumped PPM: %s (%dx%d)\n", app.opts.dump_ppm, app.win_w, app.win_h);
+        }
+        fw_app_free(&app);
+        return rc;
+    }
+
+    rc = fw_plat_run_gui(&app);
+    fw_app_free(&app);
+    return rc;
+}

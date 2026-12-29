@@ -1,0 +1,82 @@
+@database FinalWritter.guide
+@master FinalWritter.guide
+@$VER: FinalWritter.guide 1.0 (29.12.2026)
+
+@node "Main" "FinalWritter 1.0 — Amiga 68060 Word Processor"
+@{b}FinalWritter 1.0@{ub} (AmigaOS 3.1+ MC68060/FPU)
+Clean-room SoftWood Final Copy II edition using toolbar.library v47.1.
+
+  @{" Overview & Display Modes " link "Display"}
+  @{" Menus & Toolbars         " link "UI"}
+  @{" File Formats & Printing  " link "Formats"}
+  @{" ARexx Scripting          " link "ARexx"}
+  @{" Cursor & Key Shortcuts   " link "Keys"}
+  @{" CLI Options & ToolTypes  " link "CLI"}
+@endnode
+
+@node "Display" "Overview & Display Modes"
+FinalWritter supports three AmigaOS display modes:
+  * -WB  : Workbench public screen (default)
+  * -CL  : Custom CyberGraphX v40+ RTG screen (32/24/16-bit)
+  * -CN  : Custom native AGA screen (640x256 / 640x512)
+
+When toolbar.library v47 is installed, menus attach directly to the
+window chrome and the Top & Left toolbars dock natively into the border.
+Without toolbar.library, FinalWritter uses standard GadTools pull-down
+menus and built-in 3D-beveled toolbars automatically.
+@endnode
+
+@node "UI" "Menus & Toolbars"
+All 8 Final Copy II menus are available:
+  Project, Edit, Page, Text, Graphics, Extras, Styles, ARexx.
+
+The Formatting Command Strip provides one-click access to Style, Font,
+Size, P/B/I/U, Left/Center/Right/Full justification, Line Spacing,
+Tab Stop alignment (L/R/C/D), Hyphenation, Master Pages (Body/LM/RM),
+and Ruler toggle (None / Top / Top+Side).
+@endnode
+
+@node "Formats" "File Formats & Printing"
+  * IFF FORM SWRT (.fw)   : Native big-endian document format
+  * IFF FORM ILBM (.iff)  : Embedded planar/ByteRun1/24-bit graphics
+  * IFF FORM FTXT (.ftxt) : Amiga formatted text exchange
+  * Plain ASCII (.txt)    : Configurable word-wrap export
+  * RTF (.rtf)            : Rich Text Format export
+  * PostScript Level 2    : Fonts, vector shapes & grayscale ILBM
+  * CSV Print Merge       : Form letters from CSV data files
+@endnode
+
+@node "ARexx" "ARexx Scripting"
+Execute macro scripts via the ARexx menu (AMacro_1 .. AMacro_5, Other...)
+or from CLI via: FinalWritter --arexx ARexx/AMacro_3.rexx doc.fw
+
+Supported commands:
+  NEW, OPEN, SAVE, SAVEAS, EXPORTASCII, EXPORTPS, EXPORTRTF, PRINT,
+  TYPE, NEWLINE, DELETE, CUT, COPY, PASTE, SELECTALL, FONT, FONTSIZE,
+  STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT, GOTOPAGE,
+  VIEW, STATISTICS, SPELLCHECK, QUIT.
+@endnode
+
+@node "Keys" "Cursor & Keyboard Shortcuts"
+Right-Amiga shortcuts:
+  N=New  O=Open  S=Save  W=Save As  P=Print  Q=Quit  Z=Undo
+  X=Cut  C=Copy  V=Paste A=Sel All  B=Bold   I=Italic U=Under
+  F=Find R=Replace L=PageBreak G=GoToPage J=Front K=Back
+  0=Copy Ruler  1=Paste Ruler  3=Date  5=Time  7=Page#
+  [=Speller     ]=Thesaurus
+
+Cursor movement:
+  Arrows, Ctrl+Left/Right (word), Alt+Left/Right (sentence),
+  Alt+Up/Down (paragraph), Ctrl+Alt+Up/Down (doc start/end).
+  Hold Shift to extend selection.
+@endnode
+
+@node "CLI" "CLI Options & ToolTypes"
+  -WB | -CL | -CN | --rtg | --aga | --width N | --height N | --no-toolbar
+  --dump out.ppm | --stats | --spell | --export-ps | --export-txt
+  --export-rtf | --export-ftxt | --merge csv out | --arexx script
+
+Workbench ToolTypes:
+  SCREEN, WIDTH, HEIGHT, TOOLBAR, WINMENU, DOCDRAWER, GFXDRAWER,
+  MACRODRAWER, FONTDRAWER, MAKEBACKUP, STACK=262144.
+@endnode

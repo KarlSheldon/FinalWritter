@@ -1,0 +1,706 @@
+#ifdef __AMIGA__
+
+#include "fw.h"
+#include "cgx_minimal.h"
+#include "toolbar_minimal.h"
+
+#include <proto/exec.h>
+#include <proto/dos.h>
+#include <proto/graphics.h>
+#include <proto/intuition.h>
+#include <proto/gadtools.h>
+#include <proto/asl.h>
+#include <proto/icon.h>
+#include <dos/dos.h>
+#include <dos/datetime.h>
+#include <exec/memory.h>
+#include <graphics/modeid.h>
+#include <graphics/rastport.h>
+#include <intuition/intuition.h>
+#include <libraries/gadtools.h>
+#include <libraries/asl.h>
+#include <workbench/startup.h>
+#include <workbench/workbench.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Embedded AmigaDOS version & stack cookies */
+const char fw_ver_cookie[]   = "$VER: FinalWritter " FW_VERSION " (" FW_DATE ") Amiga 68060 (toolbar.library RTG/AGA)";
+const char fw_stack_cookie[] = "$STACK:262144";
+unsigned long __stack = 262144;
+
+struct IntuitionBase *IntuitionBase = NULL;
+struct GfxBase       *GfxBase       = NULL;
+struct Library       *GadToolsBase  = NULL;
+struct Library       *CyberGfxBase  = NULL;
+struct Library       *ToolbarBase   = NULL;
+struct Library       *AslBase       = NULL;
+
+/* Complete 8-menu Final Copy II / FinalWritter menu strip */
+static struct NewMenu fw_newmenu[] = {
+    { NM_TITLE, (STRPTR)"Project", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"New",             (STRPTR)"N", 0, 0, (APTR)FW_CMD_NEW },
+    { NM_ITEM,  (STRPTR)"Open...",         (STRPTR)"O", 0, 0, (APTR)FW_CMD_OPEN },
+    { NM_ITEM,  (STRPTR)"Save",            (STRPTR)"S", 0, 0, (APTR)FW_CMD_SAVE },
+    { NM_ITEM,  (STRPTR)"Save As...",      (STRPTR)"W", 0, 0, (APTR)FW_CMD_SAVEAS },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Export ASCII...", 0,           0, 0, (APTR)FW_CMD_EXPORT_ASCII },
+    { NM_ITEM,  (STRPTR)"Export FTXT...",  0,           0, 0, (APTR)FW_CMD_EXPORT_FTXT },
+    { NM_ITEM,  (STRPTR)"Export RTF...",   0,           0, 0, (APTR)FW_CMD_EXPORT_RTF },
+    { NM_ITEM,  (STRPTR)"Export PS...",    0,           0, 0, (APTR)FW_CMD_EXPORT_PS },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Print...",        (STRPTR)"P", 0, 0, (APTR)FW_CMD_PRINT },
+    { NM_ITEM,  (STRPTR)"Print Merge...",  0,           0, 0, (APTR)FW_CMD_PRINT_MERGE },
+    { NM_ITEM,  (STRPTR)"Page Setup...",   0,           0, 0, (APTR)FW_CMD_PAGE_SETUP },
+    { NM_ITEM,  (STRPTR)"Preferences...",  0,           0, 0, (APTR)FW_CMD_PREFS_DISPLAY },
+    { NM_ITEM,  (STRPTR)"About...",        0,           0, 0, (APTR)FW_CMD_ABOUT },
+    { NM_ITEM,  (STRPTR)"Quit",            (STRPTR)"Q", 0, 0, (APTR)FW_CMD_QUIT },
+
+    { NM_TITLE, (STRPTR)"Edit", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Undo",            (STRPTR)"Z", 0, 0, (APTR)FW_CMD_UNDO },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Cut",             (STRPTR)"X", 0, 0, (APTR)FW_CMD_CUT },
+    { NM_ITEM,  (STRPTR)"Copy",            (STRPTR)"C", 0, 0, (APTR)FW_CMD_COPY },
+    { NM_ITEM,  (STRPTR)"Paste",           (STRPTR)"V", 0, 0, (APTR)FW_CMD_PASTE },
+    { NM_ITEM,  (STRPTR)"Clear",           0,           0, 0, (APTR)FW_CMD_CLEAR },
+    { NM_ITEM,  (STRPTR)"Select All",      (STRPTR)"A", 0, 0, (APTR)FW_CMD_SELECT_ALL },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Insert Date",     (STRPTR)"3", 0, 0, (APTR)FW_CMD_INSERT_DATE },
+    { NM_ITEM,  (STRPTR)"Insert Time",     (STRPTR)"5", 0, 0, (APTR)FW_CMD_INSERT_TIME },
+    { NM_ITEM,  (STRPTR)"Insert Page #",   (STRPTR)"7", 0, 0, (APTR)FW_CMD_INSERT_PAGENO },
+    { NM_ITEM,  (STRPTR)"Insert Merge...", (STRPTR)"8", 0, 0, (APTR)FW_CMD_INSERT_MERGE },
+    { NM_ITEM,  (STRPTR)"Update Date",     (STRPTR)"4", 0, 0, (APTR)FW_CMD_UPDATE_DATE },
+    { NM_ITEM,  (STRPTR)"Update Time",     (STRPTR)"6", 0, 0, (APTR)FW_CMD_UPDATE_TIME },
+    { NM_ITEM,  (STRPTR)"Copy Ruler",      (STRPTR)"0", 0, 0, (APTR)FW_CMD_COPY_RULER },
+    { NM_ITEM,  (STRPTR)"Paste Ruler",     (STRPTR)"1", 0, 0, (APTR)FW_CMD_PASTE_RULER },
+
+    { NM_TITLE, (STRPTR)"Page", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"View 50%",        0,           0, 0, (APTR)FW_CMD_VIEW_50 },
+    { NM_ITEM,  (STRPTR)"View 75%",        0,           0, 0, (APTR)FW_CMD_VIEW_75 },
+    { NM_ITEM,  (STRPTR)"View 100%",       0,           0, 0, (APTR)FW_CMD_VIEW_100 },
+    { NM_ITEM,  (STRPTR)"View 150%",       0,           0, 0, (APTR)FW_CMD_VIEW_150 },
+    { NM_ITEM,  (STRPTR)"View 200%",       0,           0, 0, (APTR)FW_CMD_VIEW_200 },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Insert Break",    (STRPTR)"L", 0, 0, (APTR)FW_CMD_INSERT_PB },
+    { NM_ITEM,  (STRPTR)"Remove Break",    0,           0, 0, (APTR)FW_CMD_REMOVE_PB },
+    { NM_ITEM,  (STRPTR)"Go To Page...",   (STRPTR)"G", 0, 0, (APTR)FW_CMD_GOTO_PAGE },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Body Page",       0,           0, 0, (APTR)FW_CMD_SEC_BODY },
+    { NM_ITEM,  (STRPTR)"Left Master",     0,           0, 0, (APTR)FW_CMD_SEC_LMASTER },
+    { NM_ITEM,  (STRPTR)"Right Master",    0,           0, 0, (APTR)FW_CMD_SEC_RMASTER },
+    { NM_ITEM,  (STRPTR)"Header",          0,           0, 0, (APTR)FW_CMD_SEC_HEADER },
+    { NM_ITEM,  (STRPTR)"Footer",          0,           0, 0, (APTR)FW_CMD_SEC_FOOTER },
+    { NM_ITEM,  (STRPTR)"Cycle Rulers",    0,           0, 0, (APTR)FW_CMD_CYCLE_RULER },
+
+    { NM_TITLE, (STRPTR)"Text", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"SoftSerif",       0,           0, 0, (APTR)FW_CMD_FONT_SERIF },
+    { NM_ITEM,  (STRPTR)"SoftSans",        0,           0, 0, (APTR)FW_CMD_FONT_SANS },
+    { NM_ITEM,  (STRPTR)"Topaz",           0,           0, 0, (APTR)FW_CMD_FONT_TOPAZ },
+    { NM_ITEM,  (STRPTR)"Courier",         0,           0, 0, (APTR)FW_CMD_FONT_COURIER },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Normal",          0,           0, 0, (APTR)FW_CMD_STYLE_NORMAL },
+    { NM_ITEM,  (STRPTR)"Bold",            (STRPTR)"B", 0, 0, (APTR)FW_CMD_STYLE_BOLD },
+    { NM_ITEM,  (STRPTR)"Italic",          (STRPTR)"I", 0, 0, (APTR)FW_CMD_STYLE_ITALIC },
+    { NM_ITEM,  (STRPTR)"Underline",       (STRPTR)"U", 0, 0, (APTR)FW_CMD_STYLE_UNDER },
+    { NM_ITEM,  (STRPTR)"StrikeThru",      0,           0, 0, (APTR)FW_CMD_STYLE_STRIKE },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Type Specs...",   0,           0, 0, (APTR)FW_CMD_TYPE_SPECS },
+    { NM_ITEM,  (STRPTR)"Paragraph...",    0,           0, 0, (APTR)FW_CMD_PARAGRAPH },
+
+    { NM_TITLE, (STRPTR)"Graphics", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Insert ILBM...",  0,           0, 0, (APTR)FW_CMD_INSERT_ILBM },
+    { NM_ITEM,  (STRPTR)"Settings...",     0,           0, 0, (APTR)FW_CMD_GFX_SETTINGS },
+    { NM_ITEM,  (STRPTR)"Bring To Front",  (STRPTR)"J", 0, 0, (APTR)FW_CMD_GFX_FRONT },
+    { NM_ITEM,  (STRPTR)"Send To Back",    (STRPTR)"K", 0, 0, (APTR)FW_CMD_GFX_BACK },
+    { NM_ITEM,  (STRPTR)"Lock",            0,           0, 0, (APTR)FW_CMD_GFX_LOCK },
+    { NM_ITEM,  (STRPTR)"Unlock",          0,           0, 0, (APTR)FW_CMD_GFX_UNLOCK },
+    { NM_ITEM,  (STRPTR)"Delete Object",   0,           0, 0, (APTR)FW_CMD_GFX_DELETE },
+
+    { NM_TITLE, (STRPTR)"Extras", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Find...",         (STRPTR)"F", 0, 0, (APTR)FW_CMD_FIND },
+    { NM_ITEM,  (STRPTR)"Replace...",      (STRPTR)"R", 0, 0, (APTR)FW_CMD_REPLACE },
+    { NM_ITEM,  (STRPTR)"Speller...",      (STRPTR)"[", 0, 0, (APTR)FW_CMD_SPELLER },
+    { NM_ITEM,  (STRPTR)"Thesaurus...",    (STRPTR)"]", 0, 0, (APTR)FW_CMD_THESAURUS },
+    { NM_ITEM,  (STRPTR)"Sort Ascending",  0,           0, 0, (APTR)FW_CMD_SORT_ASC },
+    { NM_ITEM,  (STRPTR)"Sort Descending", 0,           0, 0, (APTR)FW_CMD_SORT_DESC },
+    { NM_ITEM,  (STRPTR)"Statistics...",   0,           0, 0, (APTR)FW_CMD_STATS },
+    { NM_ITEM,  (STRPTR)"Help (F1)",       0,           0, 0, (APTR)FW_CMD_HELP },
+
+    { NM_TITLE, (STRPTR)"Styles", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Define...",       0, 0, 0, (APTR)FW_CMD_STYLE_DEFINE },
+    { NM_ITEM,  NM_BARLABEL,               0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"No Style",        0, 0, 0, (APTR)(FW_CMD_APPLY_STYLE_0 + 0) },
+    { NM_ITEM,  (STRPTR)"Body Text",       0, 0, 0, (APTR)(FW_CMD_APPLY_STYLE_0 + 1) },
+    { NM_ITEM,  (STRPTR)"Headline",        0, 0, 0, (APTR)(FW_CMD_APPLY_STYLE_0 + 2) },
+    { NM_ITEM,  (STRPTR)"Subhead 1",       0, 0, 0, (APTR)(FW_CMD_APPLY_STYLE_0 + 3) },
+    { NM_ITEM,  (STRPTR)"Subhead 2",       0, 0, 0, (APTR)(FW_CMD_APPLY_STYLE_0 + 4) },
+    { NM_ITEM,  (STRPTR)"Promote Outline", 0, 0, 0, (APTR)FW_CMD_OUTLINE_PROMOTE },
+    { NM_ITEM,  (STRPTR)"Demote Outline",  0, 0, 0, (APTR)FW_CMD_OUTLINE_DEMOTE },
+
+    { NM_TITLE, (STRPTR)"ARexx", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Other...",        (STRPTR)"M", 0, 0, (APTR)FW_CMD_AREXX_OTHER },
+    { NM_ITEM,  (STRPTR)"AMacro_1",        0,           0, 0, (APTR)FW_CMD_AREXX_M1 },
+    { NM_ITEM,  (STRPTR)"AMacro_2",        0,           0, 0, (APTR)FW_CMD_AREXX_M2 },
+    { NM_ITEM,  (STRPTR)"AMacro_3",        0,           0, 0, (APTR)FW_CMD_AREXX_M3 },
+    { NM_ITEM,  (STRPTR)"AMacro_4",        0,           0, 0, (APTR)FW_CMD_AREXX_M4 },
+    { NM_ITEM,  (STRPTR)"AMacro_5",        0,           0, 0, (APTR)FW_CMD_AREXX_M5 },
+
+    { NM_END, NULL, 0, 0, 0, 0 }
+};
+
+typedef struct FwAmigaCtx {
+    struct Screen *screen;
+    struct Screen *pub_screen;
+    struct Window *window;
+    APTR           vi;
+    struct Menu   *menu_strip;
+    APTR           tb_top;
+    APTR           tb_left;
+    int            is_rtg;
+    int            own_screen;
+    uint8_t       *chunky_buf;
+    size_t         chunky_cap;
+    char           title_buf[160];
+} FwAmigaCtx;
+
+void fw_plat_get_datetime(char *date_out, size_t dcap, char *time_out, size_t tcap)
+{
+    struct DateTime dt;
+    char day[32], dstr[32], tstr[32];
+    if (DOSBase) {
+        DateStamp(&dt.dat_Stamp);
+        dt.dat_Format  = FORMAT_USA;
+        dt.dat_Flags   = 0;
+        dt.dat_StrDay  = (UBYTE *)day;
+        dt.dat_StrDate = (UBYTE *)dstr;
+        dt.dat_StrTime = (UBYTE *)tstr;
+        if (DateToStr(&dt)) {
+            if (date_out && dcap) fw_strlcpy(date_out, dstr, dcap);
+            if (time_out && tcap) fw_strlcpy(time_out, tstr, tcap);
+            return;
+        }
+    }
+    if (date_out && dcap) fw_strlcpy(date_out, FW_DATE, dcap);
+    if (time_out && tcap) fw_strlcpy(time_out, "12:00", tcap);
+}
+
+int fw_plat_file_exists(const char *path)
+{
+    BPTR lock;
+    if (!path || !*path || !DOSBase) return 0;
+    lock = Lock((CONST_STRPTR)path, ACCESS_READ);
+    if (lock) { UnLock(lock); return 1; }
+    return 0;
+}
+
+int fw_plat_backup_file(const char *path)
+{
+    char bak[300];
+    if (!path || !*path || !DOSBase) return 0;
+    snprintf(bak, sizeof(bak), "%s.BAK", path);
+    DeleteFile((CONST_STRPTR)bak);
+    return Rename((CONST_STRPTR)path, (CONST_STRPTR)bak) ? 1 : 0;
+}
+
+int fw_plat_list_dir(const char *dir, FwDirEntry *out, int max_out)
+{
+    BPTR lock;
+    struct FileInfoBlock *fib;
+    int cnt = 0;
+    if (!DOSBase || !out || max_out <= 0) return 0;
+    lock = Lock((CONST_STRPTR)(dir && *dir && strcmp(dir, ".") != 0 ? dir : ""), ACCESS_READ);
+    if (!lock) return 0;
+    fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+    if (!fib) { UnLock(lock); return 0; }
+    if (Examine(lock, fib) && fib->fib_DirEntryType > 0) {
+        while (cnt < max_out && ExNext(lock, fib)) {
+            fw_strlcpy(out[cnt].name, (const char *)fib->fib_FileName, sizeof(out[cnt].name));
+            out[cnt].is_dir = fib->fib_DirEntryType > 0 ? 1 : 0;
+            out[cnt].size = (uint32_t)fib->fib_Size;
+            cnt++;
+        }
+    }
+    FreeDosObject(DOS_FIB, fib);
+    UnLock(lock);
+    return cnt;
+}
+
+int fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs)
+{
+    struct WBStartup *wbs = (struct WBStartup *)wbstartup;
+    struct Library *IconBase;
+    static char wb_doc_buf[512];
+    if (!wbs || !opts) return 0;
+
+    /* Do NOT call ReplyMsg on wbs! libnix handles returning WBStartup on exit. */
+    IconBase = OpenLibrary((CONST_STRPTR)"icon.library", 36);
+    if (IconBase) {
+        struct WBArg *arg = &wbs->sm_ArgList[0];
+        BPTR old_dir = 0;
+        struct DiskObject *dobj;
+        if (wbs->sm_NumArgs > 1 && wbs->sm_ArgList[1].wa_Name) {
+            arg = &wbs->sm_ArgList[1];
+            fw_strlcpy(wb_doc_buf, (const char *)arg->wa_Name, sizeof(wb_doc_buf));
+            opts->input_file = wb_doc_buf;
+        }
+        if (arg->wa_Lock) old_dir = CurrentDir(arg->wa_Lock);
+        dobj = GetDiskObject((CONST_STRPTR)(arg->wa_Name ? (const char *)arg->wa_Name : FW_APP_NAME));
+        if (dobj && dobj->do_ToolTypes) {
+            STRPTR val;
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"SCREEN");
+            if (val) {
+                if (MatchToolValue(val, (STRPTR)"RTG") || MatchToolValue(val, (STRPTR)"CL")) opts->display_mode = FW_DISP_RTG;
+                else if (MatchToolValue(val, (STRPTR)"AGA") || MatchToolValue(val, (STRPTR)"CN")) opts->display_mode = FW_DISP_AGA;
+                else opts->display_mode = FW_DISP_WB;
+            }
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"WIDTH");
+            if (val) opts->req_width = atoi((const char *)val);
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"HEIGHT");
+            if (val) opts->req_height = atoi((const char *)val);
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"TOOLBAR");
+            if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_toolbar = 0;
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"WINMENU");
+            if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_winmenu = 0;
+            if (prefs) {
+                val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"DOCDRAWER");
+                if (val) fw_strlcpy(prefs->doc_drawer, (const char *)val, sizeof(prefs->doc_drawer));
+                val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"GFXDRAWER");
+                if (val) fw_strlcpy(prefs->gfx_drawer, (const char *)val, sizeof(prefs->gfx_drawer));
+                val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"MACRODRAWER");
+                if (val) fw_strlcpy(prefs->macro_drawer, (const char *)val, sizeof(prefs->macro_drawer));
+                val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"FONTDRAWER");
+                if (val) fw_strlcpy(prefs->font_drawer, (const char *)val, sizeof(prefs->font_drawer));
+                if (FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"MAKEBACKUP")) prefs->make_backup = 1;
+                if (FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"NOICON")) prefs->no_icon = 1;
+            }
+            FreeDiskObject(dobj);
+        }
+        if (arg->wa_Lock) CurrentDir(old_dir);
+        CloseLibrary(IconBase);
+    }
+    return 1;
+}
+
+int fw_plat_file_dialog(FwApp *app, int save_mode, const char *title,
+                        const char *init_dir, char *out_path, size_t out_cap)
+{
+    FwAmigaCtx *ctx = app ? (FwAmigaCtx *)app->plat_ctx : NULL;
+    struct FileRequester *req;
+    int res = -1;
+    if (!AslBase) AslBase = OpenLibrary((CONST_STRPTR)"asl.library", 37);
+    if (!AslBase || !ctx || !ctx->window) return -1;
+    req = (struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
+        ASLFR_Window, (ULONG)ctx->window,
+        ASLFR_TitleText, (ULONG)(title ? title : "Select File"),
+        ASLFR_InitialDrawer, (ULONG)(init_dir && strcmp(init_dir, ".") != 0 ? init_dir : ""),
+        ASLFR_DoSaveMode, save_mode ? TRUE : FALSE,
+        TAG_DONE);
+    if (!req) return -1;
+    if (AslRequest(req, NULL)) {
+        if (req->fr_Drawer && req->fr_Drawer[0]) {
+            size_t dl = strlen((const char *)req->fr_Drawer);
+            if (req->fr_Drawer[dl - 1] == ':' || req->fr_Drawer[dl - 1] == '/')
+                snprintf(out_path, out_cap, "%s%s", (const char *)req->fr_Drawer, (const char *)req->fr_File);
+            else
+                snprintf(out_path, out_cap, "%s/%s", (const char *)req->fr_Drawer, (const char *)req->fr_File);
+        } else {
+            fw_strlcpy(out_path, (const char *)req->fr_File, out_cap);
+        }
+        res = 1;
+    } else {
+        res = 0;
+    }
+    FreeAslRequest(req);
+    return res;
+}
+
+static void sync_chrome_cb(FwApp *app)
+{
+    FwAmigaCtx *ctx = (FwAmigaCtx *)app->plat_ctx;
+    if (!ctx || !ctx->window) return;
+    snprintf(ctx->title_buf, sizeof(ctx->title_buf), "%.120s - %s%s",
+             app->doc.filename, fw_section_name(app->doc.active_sec),
+             app->doc.modified ? " *" : "");
+    SetWindowTitles(ctx->window, (CONST_STRPTR)ctx->title_buf, (CONST_STRPTR)"FinalWritter 1.0 (Amiga 68060)");
+    if (ToolbarBase && ctx->tb_top) {
+        struct TagItem t[2];
+        t[0].ti_Tag = TBT_Checked; t[1].ti_Tag = TAG_DONE; t[1].ti_Data = 0;
+        t[0].ti_Data = (app->doc.cur_attr.style_flags & FW_STYLE_BOLD) ? 1 : 0;
+        fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_top, FW_CMD_STYLE_BOLD, t);
+        t[0].ti_Data = (app->doc.cur_attr.style_flags & FW_STYLE_ITALIC) ? 1 : 0;
+        fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_top, FW_CMD_STYLE_ITALIC, t);
+        t[0].ti_Data = (app->doc.cur_attr.style_flags & FW_STYLE_UNDERLINE) ? 1 : 0;
+        fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_top, FW_CMD_STYLE_UNDER, t);
+    }
+    if (ToolbarBase && ctx->tb_left) {
+        struct TagItem t[2];
+        int tool_cmds[7] = { FW_CMD_TOOL_TEXT, FW_CMD_TOOL_SELECT, FW_CMD_TOOL_LINE,
+                             FW_CMD_TOOL_ORTHO, FW_CMD_TOOL_BOX, FW_CMD_TOOL_OVAL, FW_CMD_TOOL_CROP };
+        int k;
+        t[0].ti_Tag = TBT_Checked; t[1].ti_Tag = TAG_DONE; t[1].ti_Data = 0;
+        for (k = 0; k < 7; k++) {
+            t[0].ti_Data = (app->doc.active_tool == k) ? 1 : 0;
+            fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_left, (ULONG)tool_cmds[k], t);
+        }
+    }
+}
+
+static void add_tile(APTR strip, UWORD id, UWORD flags, UWORD gtype, APTR gdata, const char *tip)
+{
+    struct FwToolbarTile tile;
+    memset(&tile, 0, sizeof(tile));
+    tile.tile_id   = id;
+    tile.menu_code = 0xFFFFU; /* MENUNULL -> delivers IDCMP_GADGETUP with Code = tile_id */
+    tile.flags     = flags;
+    tile.gfx_type  = gtype;
+    tile.gfx_data  = gdata;
+    tile.gfx_w     = (gtype == TBG_ARGB32) ? FW_ICON_DIM : 0;
+    tile.gfx_h     = (gtype == TBG_ARGB32) ? FW_ICON_DIM : 0;
+    tile.tooltip   = tip;
+    fw_tb_AddTileStruct(ToolbarBase, strip, &tile);
+}
+
+static void setup_toolbar_library(FwApp *app, FwAmigaCtx *ctx)
+{
+    struct TagItem tags[6];
+    struct IBox box;
+    if (!app->opts.use_toolbar) return;
+    ToolbarBase = OpenLibrary((CONST_STRPTR)TOOLBARNAME, TOOLBAR_VERSION);
+    if (!ToolbarBase) return;
+
+    if (app->opts.use_winmenu && ctx->menu_strip) {
+        fw_tb_SetWindowMenu(ToolbarBase, ctx->window, ctx->menu_strip, TRUE);
+    }
+
+    /* Top docked action strip (18 tiles <= TB_MAX_TILES=24) */
+    tags[0].ti_Tag = TBA_DockEdge;   tags[0].ti_Data = TB_DOCK_TOP;
+    tags[1].ti_Tag = TBA_TileWidth;  tags[1].ti_Data = 26;
+    tags[2].ti_Tag = TBA_TileHeight; tags[2].ti_Data = 26;
+    tags[3].ti_Tag = TBA_Padding;    tags[3].ti_Data = 2;
+    tags[4].ti_Tag = TBA_Spacing;    tags[4].ti_Data = 2;
+    tags[5].ti_Tag = TAG_DONE;       tags[5].ti_Data = 0;
+    ctx->tb_top = fw_tb_CreateA(ToolbarBase, tags);
+    if (ctx->tb_top) {
+        add_tile(ctx->tb_top, FW_CMD_NEW,          0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_NEW,     "New Document");
+        add_tile(ctx->tb_top, FW_CMD_OPEN,         0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_OPEN,    "Open Document");
+        add_tile(ctx->tb_top, FW_CMD_SAVE,         0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_SAVE,    "Save Document");
+        add_tile(ctx->tb_top, FW_CMD_PRINT,        0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_PRINT,   "Print / Export");
+        add_tile(ctx->tb_top, 0,       TBF_SEPARATOR, TBG_NONE,    NULL, NULL);
+        add_tile(ctx->tb_top, FW_CMD_CUT,          0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_CUT,     "Cut");
+        add_tile(ctx->tb_top, FW_CMD_COPY,         0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_COPY,    "Copy");
+        add_tile(ctx->tb_top, FW_CMD_PASTE,        0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_PASTE,   "Paste");
+        add_tile(ctx->tb_top, FW_CMD_UNDO,         0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_UNDO,    "Undo");
+        add_tile(ctx->tb_top, 0,       TBF_SEPARATOR, TBG_NONE,    NULL, NULL);
+        add_tile(ctx->tb_top, FW_CMD_STYLE_BOLD,   TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_BOLD),   "Bold");
+        add_tile(ctx->tb_top, FW_CMD_STYLE_ITALIC, TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_ITALIC), "Italic");
+        add_tile(ctx->tb_top, FW_CMD_STYLE_UNDER,  TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_UNDER),  "Underline");
+        add_tile(ctx->tb_top, 0,       TBF_SEPARATOR, TBG_NONE,    NULL, NULL);
+        add_tile(ctx->tb_top, FW_CMD_FIND,         0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_SEARCH,  "Find / Replace");
+        add_tile(ctx->tb_top, FW_CMD_SPELLER,      0, TBG_ARGB32,  fw_get_toolbar_icon(FW_ICON_SPELL), "Speller");
+        add_tile(ctx->tb_top, FW_CMD_ZOOM_OUT,     0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_ZOOMOUT, "Zoom Out");
+        add_tile(ctx->tb_top, FW_CMD_ZOOM_IN,      0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_ZOOMIN,  "Zoom In");
+        fw_tb_AttachWindow(ToolbarBase, ctx->window, ctx->tb_top, TB_DOCK_TOP);
+    }
+
+    /* Left docked drawing palette (13 tiles <= TB_MAX_TILES=24) */
+    tags[0].ti_Data = TB_DOCK_LEFT;
+    ctx->tb_left = fw_tb_CreateA(ToolbarBase, tags);
+    if (ctx->tb_left) {
+        add_tile(ctx->tb_left, FW_CMD_TOOL_TEXT,   TBF_TOGGLE | TBF_CHECKED, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_TEXTTOOL), "Text Tool");
+        add_tile(ctx->tb_left, FW_CMD_TOOL_SELECT, TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_SELECT), "Select Graphic");
+        add_tile(ctx->tb_left, FW_CMD_TOOL_LINE,   TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_LINE),   "Line Tool");
+        add_tile(ctx->tb_left, FW_CMD_TOOL_ORTHO,  TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_ORTHO),  "Ortho Line");
+        add_tile(ctx->tb_left, FW_CMD_TOOL_BOX,    TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_BOX),    "Box Tool");
+        add_tile(ctx->tb_left, FW_CMD_TOOL_OVAL,   TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_OVAL),   "Oval Tool");
+        add_tile(ctx->tb_left, FW_CMD_TOOL_CROP,   TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_CROP),   "Crop Tool");
+        add_tile(ctx->tb_left, 0,                  TBF_SEPARATOR, TBG_NONE, NULL, NULL);
+        add_tile(ctx->tb_left, FW_CMD_INSERT_ILBM, 0, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_ILBM),  "Insert ILBM");
+        add_tile(ctx->tb_left, FW_CMD_GFX_FRONT,   0, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_FRONT), "Bring Front");
+        add_tile(ctx->tb_left, FW_CMD_GFX_BACK,    0, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_BACK),  "Send Back");
+        add_tile(ctx->tb_left, 0,                  TBF_SEPARATOR, TBG_NONE, NULL, NULL);
+        add_tile(ctx->tb_left, FW_CMD_PAGE_SETUP,  0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_PREFS, "Page Setup");
+        fw_tb_AttachWindow(ToolbarBase, ctx->window, ctx->tb_left, TB_DOCK_LEFT);
+    }
+
+    fw_tb_RefreshWindowChrome(ToolbarBase, ctx->window);
+    if (fw_tb_GetStripRect(ToolbarBase, ctx->window, TB_DOCK_TOP, &box) && box.Width > 0) {
+        app->native_toolbar_active = 1;
+    } else {
+        app->native_toolbar_active = 1;
+    }
+}
+
+static void present_fb(FwApp *app, FwAmigaCtx *ctx)
+{
+    int dx = ctx->window->BorderLeft;
+    int dy = ctx->window->BorderTop;
+    int cw = app->win_w;
+    int ch = app->win_h;
+    if (cw <= 0 || ch <= 0 || !app->fb) return;
+
+    if (ctx->is_rtg && CyberGfxBase) {
+        fw_cgx_WritePixelArray(CyberGfxBase, app->fb, 0, 0, (UWORD)(cw * 4),
+                               ctx->window->RPort, (UWORD)dx, (UWORD)dy,
+                               (UWORD)cw, (UWORD)ch, RECTFMT_ARGB);
+    } else {
+        /* 4-bit/8-bit AGA/planar chunky presentation using basic Amiga pen quantization */
+        size_t need = (size_t)cw * (size_t)ch;
+        size_t i;
+        if (!ctx->chunky_buf || ctx->chunky_cap < need) {
+            free(ctx->chunky_buf);
+            ctx->chunky_buf = (uint8_t *)malloc(need);
+            ctx->chunky_cap = need;
+        }
+        if (ctx->chunky_buf) {
+            for (i = 0; i < need; i++) {
+                uint32_t px = app->fb[i];
+                uint32_t r = (px >> 16) & 0xFFU;
+                uint32_t g = (px >> 8) & 0xFFU;
+                uint32_t b = px & 0xFFU;
+                uint32_t lum = (r * 30 + g * 59 + b * 11) / 100;
+                uint8_t pen = 0;
+                if (b > r + 40 && b > g + 20) pen = 3;      /* Amiga blue */
+                else if (r > g + 45 && r > b + 45) pen = 4; /* Red */
+                else if (g > r + 35 && g > b + 35) pen = 5; /* Green */
+                else if (lum > 220) pen = 2;                /* White */
+                else if (lum > 140) pen = 0;                /* Light Grey */
+                else if (lum > 70) pen = 6;                 /* Dark Grey */
+                else pen = 1;                               /* Black */
+                ctx->chunky_buf[i] = pen;
+            }
+            WriteChunkyPixels(ctx->window->RPort, dx, dy, dx + cw - 1, dy + ch - 1, ctx->chunky_buf, cw);
+        }
+    }
+}
+
+static int translate_rawkey(UWORD code)
+{
+    switch (code) {
+        case 0x4F: return FW_KEY_LEFT;
+        case 0x4E: return FW_KEY_RIGHT;
+        case 0x4C: return FW_KEY_UP;
+        case 0x4D: return FW_KEY_DOWN;
+        case 0x41: return FW_KEY_BACKSPACE;
+        case 0x46: return FW_KEY_DELETE;
+        case 0x44: return FW_KEY_RETURN;
+        case 0x42: return FW_KEY_TAB;
+        case 0x45: return FW_KEY_ESC;
+        case 0x50: return FW_KEY_F1;
+        case 0x51: return FW_KEY_F2;
+        case 0x52: return FW_KEY_F3;
+        case 0x53: return FW_KEY_F4;
+        case 0x54: return FW_KEY_F5;
+        case 0x56: return FW_KEY_F7;
+        default:   return FW_KEY_NONE;
+    }
+}
+
+int fw_plat_run_gui(FwApp *app)
+{
+    FwAmigaCtx ctx;
+    ULONG mode_id = (ULONG)INVALID_ID;
+    int req_w = app->opts.req_width > 0 ? app->opts.req_width : 800;
+    int req_h = app->opts.req_height > 0 ? app->opts.req_height : 600;
+    int want_wb = (app->opts.display_mode == FW_DISP_WB || app->opts.display_mode == FW_DISP_AUTO);
+
+    memset(&ctx, 0, sizeof(ctx));
+    GfxBase = (struct GfxBase *)OpenLibrary((CONST_STRPTR)"graphics.library", 39);
+    IntuitionBase = (struct IntuitionBase *)OpenLibrary((CONST_STRPTR)"intuition.library", 39);
+    GadToolsBase = OpenLibrary((CONST_STRPTR)"gadtools.library", 37);
+    if (!GfxBase || !IntuitionBase || !GadToolsBase) {
+        fprintf(stderr, "FinalWritter requires AmigaOS 3.1+ graphics/intuition/gadtools libraries\n");
+        goto cleanup;
+    }
+    CyberGfxBase = OpenLibrary((CONST_STRPTR)CYBERGFXNAME, 40);
+
+    if (want_wb) {
+        ctx.pub_screen = LockPubScreen(NULL);
+        if (ctx.pub_screen) {
+            ctx.screen = ctx.pub_screen;
+            ctx.is_rtg = (CyberGfxBase != NULL);
+            if (req_w > ctx.screen->Width) req_w = ctx.screen->Width;
+            if (req_h > ctx.screen->Height - ctx.screen->BarHeight - 2)
+                req_h = ctx.screen->Height - ctx.screen->BarHeight - 2;
+        }
+    }
+
+    if (!ctx.screen && (app->opts.display_mode == FW_DISP_RTG || app->opts.display_mode == FW_DISP_CL) && CyberGfxBase) {
+        struct TagItem tags[4];
+        static const ULONG depths[] = { 32, 24, 16, 0 };
+        int i;
+        for (i = 0; depths[i]; i++) {
+            tags[0].ti_Tag = CYBRBIDTG_NominalWidth;  tags[0].ti_Data = (ULONG)req_w;
+            tags[1].ti_Tag = CYBRBIDTG_NominalHeight; tags[1].ti_Data = (ULONG)req_h;
+            tags[2].ti_Tag = CYBRBIDTG_Depth;         tags[2].ti_Data = depths[i];
+            tags[3].ti_Tag = TAG_DONE;                tags[3].ti_Data = 0;
+            mode_id = fw_cgx_BestCModeIDTagList(CyberGfxBase, tags);
+            if (mode_id != (ULONG)INVALID_ID) break;
+        }
+        if (mode_id != (ULONG)INVALID_ID) {
+            ULONG aw = fw_cgx_GetCyberIDAttr(CyberGfxBase, CYBRIDATTR_WIDTH, mode_id);
+            ULONG ah = fw_cgx_GetCyberIDAttr(CyberGfxBase, CYBRIDATTR_HEIGHT, mode_id);
+            ULONG ad = fw_cgx_GetCyberIDAttr(CyberGfxBase, CYBRIDATTR_DEPTH, mode_id);
+            ctx.screen = OpenScreenTags(NULL,
+                SA_Width, aw, SA_Height, ah, SA_Depth, ad, SA_DisplayID, mode_id,
+                SA_Title, (ULONG)"FinalWritter 1.0 (Amiga 68060 RTG)",
+                SA_ShowTitle, TRUE, SA_AutoScroll, TRUE, TAG_DONE);
+            if (ctx.screen) { ctx.own_screen = 1; ctx.is_rtg = 1; req_w = (int)aw; req_h = (int)ah - ctx.screen->BarHeight - 2; }
+        }
+    }
+
+    if (!ctx.screen) {
+        static ULONG aga_pal[1 + 8 * 3 + 1] = {
+            (8UL << 16) | 0UL,
+            0xAEAEAEAE, 0xAEAEAEAE, 0xAEAEAEAE, /* 0: Grey chrome */
+            0x10101010, 0x10101010, 0x10101010, /* 1: Black */
+            0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, /* 2: White */
+            0x55555555, 0x77777777, 0xAAAAAAAA, /* 3: Amiga blue */
+            0xBBBBBBBB, 0x28282828, 0x28282828, /* 4: Red */
+            0x20202020, 0x78787878, 0x38383838, /* 5: Green */
+            0x78787878, 0x80808080, 0x8C8C8C8C, /* 6: Pasteboard grey */
+            0xE8E8E8E8, 0xC4C4C4C4, 0x40404040, /* 7: Gold */
+            0
+        };
+        int lace = (app->opts.display_mode != FW_DISP_CN);
+        mode_id = lace ? HIRESLACE_KEY : HIRES_KEY;
+        req_w = 640; req_h = lace ? 480 : 240;
+        ctx.screen = OpenScreenTags(NULL,
+            SA_Width, req_w, SA_Height, lace ? 512 : 256, SA_Depth, 3,
+            SA_DisplayID, mode_id, SA_Title, (ULONG)"FinalWritter 1.0 (Amiga 68060 AGA)",
+            SA_ShowTitle, TRUE, TAG_DONE);
+        if (ctx.screen) {
+            ctx.own_screen = 1;
+            ctx.is_rtg = 0;
+            LoadRGB32(&ctx.screen->ViewPort, aga_pal);
+        }
+    }
+
+    if (!ctx.screen) goto cleanup;
+
+    ctx.window = OpenWindowTags(NULL,
+        WA_Left, 0,
+        WA_Top, ctx.screen->BarHeight + 1,
+        WA_Width, req_w,
+        WA_Height, req_h,
+        WA_MinWidth, 480,
+        WA_MinHeight, 320,
+        WA_MaxWidth, ctx.screen->Width,
+        WA_MaxHeight, ctx.screen->Height,
+        WA_CustomScreen, ctx.own_screen ? (ULONG)ctx.screen : 0,
+        WA_PubScreen, ctx.own_screen ? 0 : (ULONG)ctx.screen,
+        WA_Title, (ULONG)"Untitled - Main (Body)",
+        WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE, WA_SizeGadget, TRUE,
+        WA_Activate, TRUE, WA_NewLookMenus, TRUE, WA_ReportMouse, TRUE,
+        WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_MENUPICK | IDCMP_GADGETUP |
+                  IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE | IDCMP_RAWKEY |
+                  IDCMP_VANILLAKEY | IDCMP_NEWSIZE | IDCMP_REFRESHWINDOW,
+        TAG_DONE);
+    if (!ctx.window) goto cleanup;
+
+    ctx.vi = GetVisualInfoA(ctx.screen, NULL);
+    if (ctx.vi) {
+        ctx.menu_strip = CreateMenusA(fw_newmenu, NULL);
+        if (ctx.menu_strip && LayoutMenusA(ctx.menu_strip, ctx.vi, NULL)) {
+            SetMenuStrip(ctx.window, ctx.menu_strip);
+        }
+    }
+
+    app->plat_ctx = &ctx;
+    app->on_chrome_sync = sync_chrome_cb;
+    app->on_file_dialog = fw_plat_file_dialog;
+
+    setup_toolbar_library(app, &ctx);
+    app->win_w = ctx.window->Width - ctx.window->BorderLeft - ctx.window->BorderRight;
+    app->win_h = ctx.window->Height - ctx.window->BorderTop - ctx.window->BorderBottom;
+    if (app->win_w < 320) app->win_w = 320;
+    if (app->win_h < 200) app->win_h = 200;
+
+    sync_chrome_cb(app);
+    fw_render(app);
+    present_fb(app, &ctx);
+
+    while (app->running) {
+        struct IntuiMessage *im;
+        WaitPort(ctx.window->UserPort);
+        while ((im = (struct IntuiMessage *)GetMsg(ctx.window->UserPort)) != NULL) {
+            ULONG cls = im->Class;
+            UWORD code = im->Code;
+            UWORD qual = im->Qualifier;
+            int mx = im->MouseX - ctx.window->BorderLeft;
+            int my = im->MouseY - ctx.window->BorderTop;
+            ReplyMsg((struct Message *)im);
+
+            if (cls == IDCMP_CLOSEWINDOW) {
+                app->running = 0;
+            } else if (cls == IDCMP_NEWSIZE) {
+                app->win_w = ctx.window->Width - ctx.window->BorderLeft - ctx.window->BorderRight;
+                app->win_h = ctx.window->Height - ctx.window->BorderTop - ctx.window->BorderBottom;
+                app->dirty_render = 1;
+            } else if (cls == IDCMP_REFRESHWINDOW) {
+                BeginRefresh(ctx.window); EndRefresh(ctx.window, TRUE);
+                app->dirty_render = 1;
+            } else if (cls == IDCMP_MENUPICK) {
+                UWORD mn = code;
+                while (mn != MENUNULL && ctx.menu_strip) {
+                    struct MenuItem *mi = ItemAddress(ctx.menu_strip, mn);
+                    if (!mi) break;
+                    fw_exec_command(app, (int)(uintptr_t)GTMENUITEM_USERDATA(mi));
+                    mn = mi->NextSelect;
+                }
+            } else if (cls == IDCMP_GADGETUP) {
+                if (code >= 100 && code < 900) fw_exec_command(app, (int)code);
+            } else if (cls == IDCMP_MOUSEBUTTONS) {
+                int shift = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0;
+                if (code == SELECTDOWN) fw_ui_mouse_down(app, mx, my, 0, shift, 0);
+                else if (code == SELECTUP) fw_ui_mouse_up(app, mx, my);
+            } else if (cls == IDCMP_MOUSEMOVE) {
+                fw_ui_mouse_move(app, mx, my);
+            } else if (cls == IDCMP_RAWKEY) {
+                int sk = translate_rawkey(code);
+                if (sk != FW_KEY_NONE) {
+                    fw_ui_key_down(app, 0, sk,
+                        (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0,
+                        (qual & IEQUALIFIER_CONTROL) != 0,
+                        (qual & (IEQUALIFIER_LALT | IEQUALIFIER_RALT)) != 0,
+                        (qual & IEQUALIFIER_RCOMMAND) != 0);
+                }
+            } else if (cls == IDCMP_VANILLAKEY) {
+                if (code >= 32 && code < 127) {
+                    fw_ui_key_down(app, (int)code, FW_KEY_NONE, 0, 0, 0,
+                        (qual & IEQUALIFIER_RCOMMAND) != 0);
+                }
+            }
+        }
+        if (app->dirty_render && app->running) {
+            fw_render(app);
+            present_fb(app, &ctx);
+        }
+    }
+
+cleanup:
+    if (ctx.window && ToolbarBase) {
+        if (ctx.tb_top) { fw_tb_DetachWindow(ToolbarBase, ctx.window, TB_DOCK_TOP); fw_tb_Dispose(ToolbarBase, ctx.tb_top); }
+        if (ctx.tb_left) { fw_tb_DetachWindow(ToolbarBase, ctx.window, TB_DOCK_LEFT); fw_tb_Dispose(ToolbarBase, ctx.tb_left); }
+        fw_tb_SetWindowMenu(ToolbarBase, ctx.window, NULL, FALSE);
+    }
+    if (ctx.window) {
+        if (ctx.menu_strip) ClearMenuStrip(ctx.window);
+        CloseWindow(ctx.window);
+    }
+    if (ctx.menu_strip) FreeMenus(ctx.menu_strip);
+    if (ctx.vi) FreeVisualInfo(ctx.vi);
+    if (ctx.pub_screen) UnlockPubScreen(NULL, ctx.pub_screen);
+    else if (ctx.own_screen && ctx.screen) CloseScreen(ctx.screen);
+    free(ctx.chunky_buf);
+    if (AslBase) { CloseLibrary(AslBase); AslBase = NULL; }
+    if (ToolbarBase) { CloseLibrary(ToolbarBase); ToolbarBase = NULL; }
+    if (CyberGfxBase) { CloseLibrary(CyberGfxBase); CyberGfxBase = NULL; }
+    if (GadToolsBase) { CloseLibrary(GadToolsBase); GadToolsBase = NULL; }
+    if (IntuitionBase) { CloseLibrary((struct Library *)IntuitionBase); IntuitionBase = NULL; }
+    if (GfxBase) { CloseLibrary((struct Library *)GfxBase); GfxBase = NULL; }
+    return 0;
+}
+
+#endif /* __AMIGA__ */

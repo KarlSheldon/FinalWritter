@@ -1,0 +1,113 @@
+FinalWritter 1.0 (Amiga 68060 Final Copy II Word Processor) - Verification Record
+=================================================================================
+
+Date: 2026-12-29 UTC
+
+Target
+------
+AmigaOS 3.1+ (Motorola 68060 + hardware FPU).
+Supports:
+  - Workbench public screen (-WB, default)
+  - CyberGraphX v40+ RTG custom screens (-CL / --rtg)
+  - Native AGA custom screens (-CN / --aga)
+  - toolbar.library v47.1 window-attached menus & dual docked icon toolbars
+    (18-tile TB_DOCK_TOP action strip + 13-tile TB_DOCK_LEFT drawing palette)
+  - Automatic graceful fallback to GadTools pull-down menus & built-in
+    3D-beveled Top/Left toolbars when toolbar.library v47 is absent
+
+Toolchain and Build Flags
+-------------------------
+Cross-compiler: amigadev/crosstools:m68k-amigaos
+  m68k-amigaos-gcc (AmigaDev 16.2-rc29-26-g9d07b94df) 16.2.1b 20261010182711
+Amiga flags:
+  -m68060 -m68881 -O2 -std=c99 -Wall -Wextra -fno-strict-aliasing -D__AMIGA__ -noixemul -lm
+Host compiler: cc (Ubuntu 24.04) -O2 -std=c99 -D_DEFAULT_SOURCE -Wall -Wextra -fno-strict-aliasing -lm
+Runtime test emulator: amitools 0.11.0 (vamos + hunktool) with machine68k
+
+Both host and Amiga 68060 builds completed with ZERO errors and ZERO warnings.
+
+Binary Identities (SHA-256)
+---------------------------
+9a847e08c6b192ff652904a74079ab60c835209310e2949bb101df5d12286421  build/amiga/FinalWritter
+b47c00e53fecfc5f8d3c8f8d7216379b0f7184906207665886ce5d4606fd7ad0  build/amiga/FinalWritter.info
+
+Static Binary Verification
+--------------------------
+- file build/amiga/FinalWritter:
+    AmigaOS loadseg()ble executable/binary
+- hunktool info build/amiga/FinalWritter:
+    TYPE_LOADSEG, 3 segments:
+      #000 CODE size 0x23110 (relocs: 1689 -> #0, 200 -> #1, 462 -> #2; 205 symbols)
+      #001 DATA size 0x00970 (relocs:  129 -> #0,   6 -> #1,   3 -> #2)
+      #002 BSS  size 0x0cd74
+- Embedded cookies & library names verified via strings:
+    $VER: FinalWritter 1.0 (29.12.2026) Amiga 68060 (toolbar.library RTG/AGA)
+    $STACK:262144
+    toolbar.library
+    gadtools.library
+    cybergraphics.library
+    asl.library
+    icon.library
+- ZERO ixemul string or dependency present.
+- Disassembly (m68k-amigaos-objdump -d build/amiga/FinalWritter) confirms:
+  * Hardware FPU instructions emitted (fmovemx, fmoved).
+  * Exact toolbar.library v47.1 LVO calls: -30, -48, -54, -60, -66, -78, -96, -108.
+  * Exact CyberGraphX v40+ LVO calls: -60 (-0x3c), -102 (-0x66), -126 (-0x7e).
+
+Host Regression Test Suite (make host-test)
+-------------------------------------------
+PASS: document editing, selection, undo, Appendix A nav, sort, outline
+PASS: proportional layout, columns, justification, page breaks, hit-testing
+PASS: IFF ILBM decode, SWRT round-trip, FTXT/ASCII/RTF/PS exports, Mail Merge
+PASS: speller, Damerau-Levenshtein suggestions, thesaurus, ARexx processor
+PASS: WYSIWYG render in fallback & toolbar.library v47 modes
+ALL FINALWRITTER HOST TESTS PASSED!
+
+Visual Layout Inspection
+------------------------
+Host 800x600 PPM converted to PNG and visually inspected:
+- Top toolbar icons, Left drawing palette (I-beam through Page Setup),
+  Command Strip (Style/Font/Size/P/B/I/U/Align/Spacing/Tabs/Hyph/Body/LM/RM/Rul),
+  Horizontal & Vertical rulers with margin/indent/hot-zone markers,
+  Page tab "1", decorative blue rule, embedded Sailboat IFF ILBM artwork with
+  clean side-wrapped paragraphs, header/footer text, scrollbars, and bottom
+  status bar all rendered cleanly with zero overlap or clipping.
+
+Native m68k Execution (vamos -C 68040 -m 8192 -s 256)
+-----------------------------------------------------
+- --version -> PASS:
+    FinalWritter 1.0 (29.12.2026) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB)
+- --help -> PASS (full CLI usage printed)
+- --stats support/Documents/Welcome.fw -> PASS:
+    Pages: 1, Paragraphs: 10, Lines: 30, Words: 123, Chars (spaces): 856,
+    Chars (no spaces): 733, Graphics: 2
+- --spell support/Documents/Welcome.fw -> PASS (dictionary loaded; suggestions returned)
+- --export-ps m68k_out.ps support/Documents/Welcome.fw -> PASS:
+    Valid %!PS-Adobe-2.0, embedded 160x140 8-bit grayscale Sailboat image,
+    25 show ops including "Welcome to FinalWritter 1.0", restore showpage, %%EOF
+- --export-txt m68k_out.txt support/Documents/Welcome.fw -> PASS (identical wrapped ASCII)
+- --merge support/Documents/Contacts.csv m68k_merged.txt support/Documents/MailMergeTemplate.fw -> PASS:
+    Print merged 3 record(s) (Alice Mercer, Bob Vance, Carol Lin)
+- --arexx support/ARexx/AMacro_4.rexx support/Documents/Welcome.fw -> PASS:
+    ARexx ran 2 cmd(s), RC=0
+- --width 800 --height 600 --dump m68k_preview.ppm support/Documents/Welcome.fw -> PASS:
+    P6 800x600 PPM (1,440,015 bytes, 17 distinct sampled RGB colors)
+- vamos -C 68020 -> ALERT: code=00068881 (confirms libnix hardware FPU requirement check)
+
+Known Verification Limits and Boundaries
+----------------------------------------
+1. Physical MC68060 hardware: Tests ran under vamos -C 68040 (amitools/machine68k
+   does not expose a 68060 profile). Real 68060 hardware uses 68060.library/FPSP.
+2. Live GUI / toolbar.library v47 / CyberGraphX / AGA / ASL runtime: vamos provides
+   headless DOS/Exec execution without Intuition screen display or toolbar.library.
+   All LVO call offsets and fallback paths were verified statically via disassembly
+   and host dual-mode rendering tests; interactive window testing should be done on
+   AmigaOS 3.1+/WinUAE or Ai-X (AmigaOS68k) with toolbar.library v47 installed.
+3. Stack requirement: Native m68k CLI runs require >= 64 KB stack (default Workbench
+   icon ToolType STACK=262144 and embedded $STACK:262144 cookie request 256 KB).
+   Running under vamos without -s 256 overflows vamos's default small stack.
+4. Dictionary size: Support Dictionaries/English.dict contains a compact clean-room
+   wordlist (~300+ core words plus optional /usr/share/dict sampling when built).
+   Users may expand English.dict or add domain words via User.dict.
+5. Host vs m68k DateStamp formatting: AmigaOS DateToStr FORMAT_USA outputs MM-DD-YY
+   whereas host strftime outputs MM/DD/YYYY.

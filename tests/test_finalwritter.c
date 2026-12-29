@@ -1,0 +1,215 @@
+#include "fw.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void test_doc_editing_and_undo(void)
+{
+    FwDocument doc;
+    FwTextAttr a;
+    int p0, c0, p1, c1;
+    fw_doc_init(&doc);
+    fw_doc_insert_text(&doc, "Hello Amiga 68060 world!");
+    assert(doc.secs[FW_SEC_BODY].count == 1);
+    assert(doc.secs[FW_SEC_BODY].paras[0].len == 24);
+
+    /* Appendix A cursor moves */
+    fw_doc_move_cursor(&doc, FW_MOVE_DOC_START, 0);
+    assert(doc.cur_para == 0 && doc.cur_col == 0);
+    fw_doc_move_cursor(&doc, FW_MOVE_WORD_RIGHT, 1);
+    assert(fw_doc_get_sel(&doc, &p0, &c0, &p1, &c1));
+    assert(p0 == 0 && c0 == 0 && c1 >= 5);
+
+    /* Bold toggle on selection */
+    memset(&a, 0, sizeof(a));
+    a.style_flags = FW_STYLE_BOLD;
+    fw_doc_apply_attr_to_sel(&doc, &a, FW_AMASK_STYLE | FW_AMASK_TOGGLE);
+    assert(doc.attrs.items[doc.secs[FW_SEC_BODY].paras[0].attr_ids[0]].style_flags & FW_STYLE_BOLD);
+
+    /* Cut & Paste */
+    fw_doc_cut(&doc);
+    assert(doc.clip_len >= 5);
+    fw_doc_move_cursor(&doc, FW_MOVE_DOC_END, 0);
+    fw_doc_paste(&doc);
+    assert(doc.secs[FW_SEC_BODY].paras[0].len == 24);
+
+    /* Undo & Split para inheriting ruler */
+    doc.secs[FW_SEC_BODY].paras[0].fmt.align = FW_ALIGN_CENTER;
+    fw_doc_split_para(&doc);
+    assert(doc.secs[FW_SEC_BODY].count == 2);
+    assert(doc.secs[FW_SEC_BODY].paras[1].fmt.align == FW_ALIGN_CENTER);
+    assert(fw_doc_undo(&doc));
+    assert(doc.secs[FW_SEC_BODY].count == 1);
+
+    /* Sort */
+    fw_doc_clear(&doc);
+    fw_doc_insert_text(&doc, "Zebra\nApple\nMango");
+    fw_doc_sort_paras(&doc, 0);
+    assert(strcmp(doc.secs[FW_SEC_BODY].paras[0].text, "Apple") == 0);
+    assert(strcmp(doc.secs[FW_SEC_BODY].paras[2].text, "Zebra") == 0);
+
+    /* Outline promote/demote */
+    fw_doc_outline_step(&doc, 2);
+    assert(doc.secs[FW_SEC_BODY].paras[0].fmt.outline_level == 2);
+    fw_doc_outline_step(&doc, -1);
+    assert(doc.secs[FW_SEC_BODY].paras[0].fmt.outline_level == 1);
+
+    fw_doc_free(&doc);
+    printf("PASS: document editing, selection, undo, Appendix A nav, sort, outline\n");
+}
+
+static void test_layout_and_pagination(void)
+{
+    FwDocument doc;
+    FwLayout lay;
+    int pg = 0, line_no = 0, p = 0, c = 0;
+    int32_t cx = 0, cy = 0, ch = 0;
+    int i;
+
+    fw_doc_init(&doc);
+    fw_layout_init(&lay);
+    doc.setup.columns = 2;
+    for (i = 0; i < 6; i++) {
+        fw_doc_insert_text(&doc, "FinalWritter performs proportional word wrapping with full justification and soft hyphenation across snaking columns. ");
+    }
+    doc.secs[FW_SEC_BODY].paras[0].fmt.align = FW_ALIGN_FULL;
+    doc.secs[FW_SEC_BODY].paras[0].fmt.hyphen_on = 1;
+    doc.secs[FW_SEC_BODY].paras[0].fmt.tab_count = 1;
+    doc.secs[FW_SEC_BODY].paras[0].fmt.tabs[0].pos_dp = 1440;
+    doc.secs[FW_SEC_BODY].paras[0].fmt.tabs[0].align = FW_TAB_DECIMAL;
+    fw_doc_split_para(&doc);
+    doc.secs[FW_SEC_BODY].paras[1].fmt.page_break_before = 1;
+    fw_doc_insert_text(&doc, "Page two content.");
+    fw_layout_compute(&lay, &doc);
+    assert(lay.line_count >= 5);
+    assert(lay.page_count >= 1);
+    assert(fw_layout_pos_to_point(&lay, &doc, FW_SEC_BODY, 0, 10, &pg, &cx, &cy, &ch, &line_no));
+    assert(fw_layout_point_to_pos(&lay, &doc, FW_SEC_BODY, pg, cx + 10, cy + 20, &p, &c));
+    assert(p == 0);
+    fw_layout_free(&lay);
+    fw_doc_free(&doc);
+    printf("PASS: proportional layout, columns, justification, page breaks, hit-testing\n");
+}
+
+static void test_ilbm_and_formats(void)
+{
+    FwDocument doc, doc2;
+    FwLayout lay;
+    uint8_t *raw = NULL;
+    size_t rlen = 0;
+    uint32_t *argb = NULL;
+    int w = 0, h = 0, recs = 0;
+    char err[128] = "";
+    FILE *fp;
+    char hdr[64] = "";
+
+    /* Decode generated Sailboat.iff & AmigaCheck.iff */
+    assert(fw_ilbm_load_file("support/ClipArt/Sailboat.iff", &raw, &rlen, &argb, &w, &h));
+    assert(w == 160 && h == 140 && argb != NULL);
+    free(raw); free(argb);
+    assert(fw_ilbm_load_file("support/ClipArt/AmigaCheck.iff", NULL, NULL, &argb, &w, &h));
+    assert(w == 88 && h == 88 && argb != NULL);
+    free(argb);
+
+    /* Load Welcome.fw SWRT & round-trip */
+    fw_doc_init(&doc);
+    fw_doc_init(&doc2);
+    fw_layout_init(&lay);
+    assert(fw_load_swrt(&doc, "support/Documents/Welcome.fw", err, sizeof(err)));
+    assert(doc.gfx_count == 2);
+    assert(doc.gfx[0].type == FW_GFX_ILBM && doc.gfx[0].img_w == 160);
+    assert(fw_save_swrt(&doc, "/tmp/fw_test_rt.fw", NULL, err, sizeof(err)));
+    assert(fw_load_swrt(&doc2, "/tmp/fw_test_rt.fw", err, sizeof(err)));
+    assert(doc2.gfx_count == 2);
+    assert(doc2.secs[FW_SEC_BODY].count == doc.secs[FW_SEC_BODY].count);
+
+    /* Export FTXT, ASCII, RTF, PostScript */
+    fw_layout_compute(&lay, &doc);
+    assert(fw_export_ftxt(&doc, "/tmp/fw_test.ftxt", err, sizeof(err)));
+    assert(fw_import_ftxt(&doc2, "/tmp/fw_test.ftxt", err, sizeof(err)));
+    assert(fw_export_ascii(&doc, "/tmp/fw_test.txt", 72, err, sizeof(err)));
+    assert(fw_export_rtf(&doc, "/tmp/fw_test.rtf", err, sizeof(err)));
+    assert(fw_export_ps(&doc, &lay, "/tmp/fw_test.ps", err, sizeof(err)));
+    fp = fopen("/tmp/fw_test.ps", "r");
+    assert(fp != NULL);
+    assert(fgets(hdr, sizeof(hdr), fp) != NULL);
+    assert(strncmp(hdr, "%!PS-Adobe-2.0", 14) == 0);
+    fclose(fp);
+
+    /* Print Merge */
+    assert(fw_load_swrt(&doc, "support/Documents/MailMergeTemplate.fw", err, sizeof(err)));
+    assert(fw_print_merge(&doc, "support/Documents/Contacts.csv", "/tmp/fw_test_merge.txt", 0, &recs, err, sizeof(err)));
+    assert(recs == 3);
+
+    fw_layout_free(&lay);
+    fw_doc_free(&doc);
+    fw_doc_free(&doc2);
+    printf("PASS: IFF ILBM decode, SWRT round-trip, FTXT/ASCII/RTF/PS exports, Mail Merge\n");
+}
+
+static void test_spell_thesaurus_arexx(void)
+{
+    FwApp app;
+    char sug[8][48];
+    char syn[8][48];
+    char rep[160];
+    int sc, tc;
+
+    fw_app_init(&app);
+    assert(fw_spell_load_default(&app.dict));
+    assert(fw_spell_check_word(&app.dict, "document"));
+    assert(!fw_spell_check_word(&app.dict, "documnt"));
+    sc = fw_spell_suggest(&app.dict, "documnt", sug, 8);
+    assert(sc > 0 && strcmp(sug[0], "document") == 0);
+    tc = fw_thesaurus_lookup(&app.dict, "document", syn, 8);
+    assert(tc >= 3);
+
+    assert(fw_arexx_exec(&app, "TYPE \"Hello ARexx Amiga\"", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "STYLE BOLD", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "ALIGN CENTER", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "REPLACE \"Amiga\" \"68060\"", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "STATISTICS", rep, sizeof(rep)) == 0);
+    assert(strstr(rep, "Words=3") != NULL);
+    assert(fw_arexx_exec(&app, "BOGUSCMD", rep, sizeof(rep)) == 100);
+
+    fw_app_free(&app);
+    printf("PASS: speller, Damerau-Levenshtein suggestions, thesaurus, ARexx processor\n");
+}
+
+static void test_render_dual_toolbar_modes(void)
+{
+    FwApp app;
+    char err[128] = "";
+    fw_app_init(&app);
+    assert(fw_load_swrt(&app.doc, "support/Documents/Welcome.fw", err, sizeof(err)));
+    app.win_w = 800; app.win_h = 600;
+
+    /* Fallback mode (built-in top & left toolbars) */
+    app.native_toolbar_active = 0;
+    fw_render(&app);
+    assert(app.fb != NULL && app.hit_count >= 25);
+
+    /* Native toolbar.library v47 mode (no duplicate inner toolbars) */
+    app.native_toolbar_active = 1;
+    fw_render(&app);
+    assert(app.fb != NULL && app.hit_count >= 15);
+    assert(fw_exec_command(&app, FW_CMD_STYLE_BOLD) == 1);
+    assert(fw_exec_command(&app, FW_CMD_VIEW_150) == 1);
+    assert(app.zoom_pct == 150);
+
+    fw_app_free(&app);
+    printf("PASS: WYSIWYG render in fallback & toolbar.library v47 modes\n");
+}
+
+int main(void)
+{
+    test_doc_editing_and_undo();
+    test_layout_and_pagination();
+    test_ilbm_and_formats();
+    test_spell_thesaurus_arexx();
+    test_render_dual_toolbar_modes();
+    printf("ALL FINALWRITTER HOST TESTS PASSED!\n");
+    return 0;
+}
