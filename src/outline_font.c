@@ -1793,7 +1793,7 @@ int fw_fonts_render_glyph(const FwTextAttr *a, char ch, int zoom_pct, FwGlyphBit
     sz = calc_effective_pt(a, ch, &eff_ch);
     px_h = (sz * zoom_pct) / 100;
     if (px_h < 6) px_h = 6;
-    if (px_h > 160) px_h = 160;
+    if (px_h > 280) px_h = 280;
     wp = (a->width_pct >= 50 && a->width_pct <= 200) ? (int)a->width_pct : 100;
     ob = (a->style_flags & FW_STYLE_ITALIC) ? (a->oblique_pct ? (int)a->oblique_pct : 15) : 0;
 

@@ -24,7 +24,8 @@ Always shown beneath the top toolbar:
 
 ### Rulers & Status Bar
 - Click anywhere along the **Horizontal Ruler** to place a tab stop using the active alignment (`L`/`R`/`C`/`D`).
-- The **Status Bar** displays `Ln` (vertical inches), `Pos` (horizontal inches), first/prev/next/last page buttons (`|<`, `<`, `>`, `>|`), current `Page X/Y` (click to Go To Page), word count, zoom percentage, and status messages.
+- The **Status Bar** displays `Ln` (vertical inches), `Pos` (horizontal inches), first/prev/next/last page buttons (`|<`, `<`, `>`, `>|`), current `Page X/Y` (click to Go To Page), word count (`W:N`), interactive zoom controls (`[-]` `[100%]` `[+]` `[Fit/FW/FP]`, click zoom percentage to reset 100%, click `Fit` to cycle Fit Width → Fit Page → 100%), optional DPI badge when non-72 DPI, and status messages.
+- **Display Scaling**: Zoom spans 25%–400% with stepped Zoom In/Out, Fit Page Width, Fit Whole Page, proportional H/V scrollbars, pure-integer 16.8 bilinear ILBM scaling, and DPI/aspect correction (72/96/120/144 DPI plus AGA non-laced 72×36). Configure in **Project → Preferences** (`Screen DPI`), CLI (`--zoom`, `--dpi`), ARexx (`VIEW`, `DPI`), or ToolTypes (`ZOOM=`, `DPI=`).
 
 ### Outline Fonts (`Fonts/` Drawer)
 FinalWritter natively renders anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenType CFF (`.otf`)**, and **Compugraphic Intellifont (`.otag` + `CGIF`/`CGI2` `.type`, plus AmigaOS `bullet.library` v39+ bridge)** fonts inside documents using 24.8 fixed-point 4×4 supersampled rasterization and pair kerning. Bundled fonts live in `Fonts/` (see `Fonts/FONTS_LICENSE.txt`) and are demonstrated in `Documents/FontShowcase.fw`. Use **Text → Open Font…** (`R-Amiga+=`) or **Text → Font Picker…** to load or apply fonts.
@@ -33,9 +34,9 @@ FinalWritter natively renders anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenT
 
 | Menu | Commands |
 | --- | --- |
-| **Project** | New, Open, Save, Save As, Export ASCII/FTXT/RTF/PS, Print, Print Merge, Page Setup, Preferences, About, Quit |
+| **Project** | New, Open, Save (extension-aware), Save As, Save As DOCX…, Save As RTF…, Export PDF…, Export ASCII/FTXT/PS, Print, Print Merge, Page Setup, Preferences, About, Quit |
 | **Edit** | Undo, Cut, Copy, Paste, Clear, Select All, Insert Date/Time/Page #/Merge Field, Update Date/Time, Copy Ruler, Paste Ruler |
-| **Page** | View 50%–200%, Insert/Remove Page Break, Go To Page, Body/Left Master/Right Master/Header/Footer, Cycle Rulers |
+| **Page** | Fit Page Width, Fit Whole Page, View 25%–400%, Insert/Remove Page Break, Go To Page, Body/Left Master/Right Master/Header/Footer, Cycle Rulers |
 | **Text** | Open Font…, Font Picker…, SoftSerif/SoftSans/Topaz/Courier, Normal/Bold/Italic/Underline/StrikeThru, Type Specs, Paragraph & Tabs |
 | **Graphics** | Insert ILBM, Settings, Bring To Front, Send To Back, Lock, Unlock, Delete Object |
 | **Extras** | Find, Replace, Speller, Thesaurus, Sort Ascending/Descending, Statistics, Help (`F1`) |
@@ -45,16 +46,18 @@ FinalWritter natively renders anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenT
 ## 3. Supported File Formats
 
 - **IFF `FORM SWRT`** (`.fw`): Native big-endian format storing `FVER`, `DOCP`, `FONT` (portable font table with name/path remapping), `STYL`, `ATTR`, `SECT` (Body, Left/Right Master, Header, Footer), and `GRFX` (vector objects + embedded raw IFF ILBM).
+- **PDF 1.4** (`.pdf`): Native vector & raster PDF writer with exact `xref` table, Base-14 Type 1 fonts (`WinAnsiEncoding`), full justification/kerning, shapes (lines/arrowheads, boxes, cubic-Bezier ovals), and 24-bit RGB Image XObjects for embedded ILBM graphics.
+- **Microsoft Word OOXML** (`.docx`): Pure C99 IEEE 802.3 CRC-32 + ZIP 2.0 store archive containing 9 OOXML parts (`[Content_Types].xml`, `_rels/.rels`, `docProps/core.xml`, `docProps/app.xml`, `word/_rels/document.xml.rels`, `word/styles.xml`, `word/header1.xml`, `word/footer1.xml`, `word/document.xml`) with XML escaping, Latin-1→UTF-8, paragraph/run styling, tabs, headers/footers, and section properties.
+- **Enhanced RTF** (`.rtf`): Dynamic `{\fonttbl}`, 8-entry `{\colortbl}`, `\paperw\paperh\margl\margr\margt\margb\landscape\cols`, `{\header}`/`{\footer}` (with `\chpgn`), and full paragraph/run formatting (`\ql\qc\qr\qj\li\fi\sl\pagebb\tx\fN\fsN\cfN\b\i\ul\uldb\strike\super\sub\caps\scaps\charscalexN`).
 - **IFF `FORM FTXT`**: Standard Amiga clipboard/text exchange (`CHRS`).
-- **IFF `FORM ILBM`**: 1–8 bitplane CMAP + ByteRun1 PackBits + 24-bit planar images.
+- **IFF `FORM ILBM`**: 1–8 bitplane CMAP + ByteRun1 PackBits + 24-bit planar images (bilinear scaled in WYSIWYG view).
 - **Plain ASCII**: Configurable column-wrap export and paragraph import.
-- **RTF**: Rich Text Format export emitting dynamic `{\fonttbl ...}` for all loaded outline and bitmap fonts, point sizes, styles, and paragraph alignment.
 - **PostScript Level 2**: Complete printable output including fonts, rules, boxes, ovals, and embedded grayscale ILBM images.
 - **CSV Print Merge**: Header row defines merge field names expanded for each record (`\x01MERGE:FieldName\x02`).
 
 ## 4. ARexx Commands (RC: 0=OK, 5=Warn, 10=Fail, 20=Args, 100=Unknown)
 
-`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `EXPORTRTF <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <50..200>`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
+`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
 
 ## 5. Appendix A — Cursor Key Functions
 

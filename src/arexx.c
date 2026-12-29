@@ -75,7 +75,8 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         const char *target = arg;
         strip_quotes(arg);
         if (!target[0]) target = app->doc.filename;
-        if (!fw_save_swrt(&app->doc, target, &app->prefs, err, sizeof(err))) {
+        fw_layout_compute(&app->layout, &app->doc);
+        if (!fw_save_document_auto(&app->doc, &app->layout, target, &app->prefs, err, sizeof(err))) {
             if (reply && reply_cap) fw_strlcpy(reply, err, reply_cap);
             return 10;
         }
@@ -92,7 +93,18 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         fw_layout_compute(&app->layout, &app->doc);
         return fw_export_ps(&app->doc, &app->layout, arg, err, sizeof(err)) ? 0 : 10;
     }
-    if (fw_strcasecmp(cmd, "EXPORTRTF") == 0) {
+    if (fw_strcasecmp(cmd, "EXPORTPDF") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        fw_layout_compute(&app->layout, &app->doc);
+        return fw_export_pdf(&app->doc, &app->layout, arg, err, sizeof(err)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "EXPORTDOCX") == 0 || fw_strcasecmp(cmd, "SAVEDOCX") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        return fw_export_docx(&app->doc, arg, err, sizeof(err)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "EXPORTRTF") == 0 || fw_strcasecmp(cmd, "SAVERTF") == 0) {
         strip_quotes(arg);
         if (!arg[0]) return 20;
         return fw_export_rtf(&app->doc, arg, err, sizeof(err)) ? 0 : 10;
@@ -254,9 +266,32 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         return 0;
     }
     if (fw_strcasecmp(cmd, "VIEW") == 0) {
-        int z = atoi(arg);
-        if (z < 50 || z > 200) return 20;
-        app->zoom_pct = z;
+        if (fw_strcasecmp(arg, "FITWIDTH") == 0 || fw_strcasecmp(arg, "FIT-WIDTH") == 0) {
+            app->fit_mode = FW_FIT_WIDTH;
+            app->dirty_render = 1;
+            return 0;
+        }
+        if (fw_strcasecmp(arg, "FITPAGE") == 0 || fw_strcasecmp(arg, "FIT-PAGE") == 0) {
+            app->fit_mode = FW_FIT_PAGE;
+            app->dirty_render = 1;
+            return 0;
+        }
+        {
+            int z = atoi(arg);
+            if (z < 25 || z > 400) return 20;
+            app->fit_mode = FW_FIT_NONE;
+            app->zoom_pct = z;
+            app->dirty_render = 1;
+            return 0;
+        }
+    }
+    if (fw_strcasecmp(cmd, "DPI") == 0) {
+        int dx = 0, dy = 0;
+        int parsed = sscanf(arg, "%d %d", &dx, &dy);
+        if (parsed < 1 || dx < 36 || dx > 288) return 20;
+        if (parsed < 2 || dy < 36 || dy > 288) dy = dx;
+        app->prefs.screen_dpi_x = dx;
+        app->prefs.screen_dpi_y = dy;
         app->dirty_render = 1;
         return 0;
     }

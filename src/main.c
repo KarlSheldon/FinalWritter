@@ -14,14 +14,18 @@ static void print_help(void)
     printf("  -CN, --aga          Open custom native AGA screen\n");
     printf("  --width <px>        Requested window/screen width (default 800)\n");
     printf("  --height <px>       Requested window/screen height (default 600)\n");
+    printf("  --zoom <mode>       Zoom percent 25..400, fit-width, or fit-page\n");
+    printf("  --dpi <dpi>         Display DPI (72, 96, 120, 144)\n");
     printf("  --no-toolbar        Use built-in fallback toolbars instead of toolbar.library\n");
     printf("Batch / Export / Scripting Options:\n");
     printf("  --dump <out.ppm>    Render WYSIWYG workspace framebuffer to PPM file\n");
     printf("  --stats             Print document statistics\n");
     printf("  --spell             Run spell checker and report misspelled words\n");
     printf("  --export-ps <out>   Export document to PostScript Level 2\n");
+    printf("  --export-pdf <out>  Export document to PDF 1.4\n");
+    printf("  --export-docx <out> Save document as Microsoft Word (.docx)\n");
     printf("  --export-txt <out>  Export document to plain ASCII\n");
-    printf("  --export-rtf <out>  Export document to Rich Text Format\n");
+    printf("  --export-rtf <out>  Save document as Rich Text Format (.rtf)\n");
     printf("  --export-ftxt <out> Export document to Amiga IFF FTXT\n");
     printf("  --merge <csv> <out> Perform Print Merge with CSV data file\n");
     printf("  --arexx <script>    Execute ARexx macro script\n");
@@ -55,12 +59,32 @@ int main(int argc, char **argv)
             else if (strcmp(a, "--no-toolbar") == 0) app.opts.use_toolbar = 0;
             else if (strcmp(a, "--width") == 0 && i + 1 < argc) app.opts.req_width = atoi(argv[++i]);
             else if (strcmp(a, "--height") == 0 && i + 1 < argc) app.opts.req_height = atoi(argv[++i]);
+            else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) {
+                const char *zv = argv[++i];
+                if (fw_strcasecmp(zv, "fit-width") == 0 || fw_strcasecmp(zv, "fitwidth") == 0) {
+                    app.opts.init_fit_mode = FW_FIT_WIDTH;
+                } else if (fw_strcasecmp(zv, "fit-page") == 0 || fw_strcasecmp(zv, "fitpage") == 0) {
+                    app.opts.init_fit_mode = FW_FIT_PAGE;
+                } else {
+                    int zp = atoi(zv);
+                    if (zp >= 25 && zp <= 400) app.opts.init_zoom = zp;
+                }
+            }
+            else if (strcmp(a, "--dpi") == 0 && i + 1 < argc) {
+                int dv = atoi(argv[++i]);
+                if (dv >= 36 && dv <= 288) {
+                    app.opts.init_dpi_x = dv;
+                    app.opts.init_dpi_y = dv;
+                }
+            }
             else if (strcmp(a, "--dump") == 0 && i + 1 < argc) app.opts.dump_ppm = argv[++i];
             else if (strcmp(a, "--stats") == 0) app.opts.batch_stats = 1;
             else if (strcmp(a, "--spell") == 0) app.opts.batch_spell = 1;
             else if (strcmp(a, "--export-ps") == 0 && i + 1 < argc) app.opts.export_ps = argv[++i];
+            else if (strcmp(a, "--export-pdf") == 0 && i + 1 < argc) app.opts.export_pdf = argv[++i];
+            else if ((strcmp(a, "--export-docx") == 0 || strcmp(a, "--save-docx") == 0) && i + 1 < argc) app.opts.export_docx = argv[++i];
             else if (strcmp(a, "--export-txt") == 0 && i + 1 < argc) app.opts.export_txt = argv[++i];
-            else if (strcmp(a, "--export-rtf") == 0 && i + 1 < argc) app.opts.export_rtf = argv[++i];
+            else if ((strcmp(a, "--export-rtf") == 0 || strcmp(a, "--save-rtf") == 0) && i + 1 < argc) app.opts.export_rtf = argv[++i];
             else if (strcmp(a, "--export-ftxt") == 0 && i + 1 < argc) app.opts.export_ftxt = argv[++i];
             else if (strcmp(a, "--merge") == 0 && i + 2 < argc) {
                 app.opts.merge_csv = argv[++i];
@@ -80,6 +104,11 @@ int main(int argc, char **argv)
             else if (a[0] != '-') app.opts.input_file = a;
         }
     }
+
+    if (app.opts.init_dpi_x > 0) app.prefs.screen_dpi_x = app.opts.init_dpi_x;
+    if (app.opts.init_dpi_y > 0) app.prefs.screen_dpi_y = app.opts.init_dpi_y;
+    if (app.opts.init_fit_mode != FW_FIT_NONE) app.fit_mode = app.opts.init_fit_mode;
+    else if (app.opts.init_zoom >= 25 && app.opts.init_zoom <= 400) app.zoom_pct = app.opts.init_zoom;
 
     if (app.opts.batch_version) {
         printf("FinalWritter %s (%s) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB / TTF-OTF-IF)\n",
@@ -152,6 +181,7 @@ int main(int argc, char **argv)
     }
 
     if (app.opts.batch_stats || app.opts.batch_spell || app.opts.export_ps ||
+        app.opts.export_pdf || app.opts.export_docx ||
         app.opts.export_txt || app.opts.export_rtf || app.opts.export_ftxt ||
         app.opts.merge_csv || app.opts.dump_ppm || app.opts.arexx_script) {
         if (app.opts.batch_stats) {
@@ -192,10 +222,20 @@ int main(int argc, char **argv)
                 fprintf(stderr, "RTF export failed: %s\n", err); rc = 10;
             } else printf("Exported RTF: %s\n", app.opts.export_rtf);
         }
+        if (app.opts.export_docx) {
+            if (!fw_export_docx(&app.doc, app.opts.export_docx, err, sizeof(err))) {
+                fprintf(stderr, "DOCX save failed: %s\n", err); rc = 10;
+            } else printf("Saved DOCX: %s\n", app.opts.export_docx);
+        }
         if (app.opts.export_ps) {
             if (!fw_export_ps(&app.doc, &app.layout, app.opts.export_ps, err, sizeof(err))) {
                 fprintf(stderr, "PS export failed: %s\n", err); rc = 10;
             } else printf("Exported PostScript: %s\n", app.opts.export_ps);
+        }
+        if (app.opts.export_pdf) {
+            if (!fw_export_pdf(&app.doc, &app.layout, app.opts.export_pdf, err, sizeof(err))) {
+                fprintf(stderr, "PDF export failed: %s\n", err); rc = 10;
+            } else printf("Exported PDF: %s\n", app.opts.export_pdf);
         }
         if (app.opts.merge_csv && app.opts.merge_out) {
             int recs = 0;

@@ -161,7 +161,17 @@ enum {
     FW_DLG_MERGE_FIELD,
     FW_DLG_GFX_SETTINGS,
     FW_DLG_FILE_FONT,
-    FW_DLG_FONT_PICKER
+    FW_DLG_FONT_PICKER,
+    FW_DLG_FILE_SAVE_DOCX,
+    FW_DLG_FILE_SAVE_RTF,
+    FW_DLG_FILE_EXPORT_PDF
+};
+
+/* Display zoom fit modes */
+enum {
+    FW_FIT_NONE  = 0,
+    FW_FIT_WIDTH = 1,
+    FW_FIT_PAGE  = 2
 };
 
 /* Unified Command IDs (1:1 with menus, toolbar.library tiles, keys & ARexx) */
@@ -184,6 +194,9 @@ enum {
     FW_CMD_PREFS_SPELLER,
     FW_CMD_ABOUT,
     FW_CMD_QUIT,
+    FW_CMD_SAVE_DOCX,
+    FW_CMD_SAVE_RTF,
+    FW_CMD_EXPORT_PDF,
 
     /* Edit menu (200..229) */
     FW_CMD_UNDO = 201,
@@ -220,6 +233,13 @@ enum {
     FW_CMD_SEC_HEADER,
     FW_CMD_SEC_FOOTER,
     FW_CMD_CYCLE_RULER,
+    FW_CMD_VIEW_25,
+    FW_CMD_VIEW_125,
+    FW_CMD_VIEW_300,
+    FW_CMD_VIEW_400,
+    FW_CMD_VIEW_FIT_WIDTH,
+    FW_CMD_VIEW_FIT_PAGE,
+    FW_CMD_DPI_CYCLE,
 
     /* Text menu (400..449) */
     FW_CMD_FONT_SERIF = 401,
@@ -563,11 +583,17 @@ typedef struct FwOptions {
     int  batch_help;
     int  batch_version;
     int  batch_list_fonts;
+    int  init_zoom;
+    int  init_fit_mode;
+    int  init_dpi_x;
+    int  init_dpi_y;
     const char *extra_fonts[8];
     int  extra_font_count;
     const char *input_file;
     const char *dump_ppm;
     const char *export_ps;
+    const char *export_pdf;
+    const char *export_docx;
     const char *export_txt;
     const char *export_rtf;
     const char *export_ftxt;
@@ -596,7 +622,8 @@ typedef struct FwApp {
     int         native_toolbar_active; /* 1 when toolbar.library v47 is active */
     int         running;
     int         dirty_render;
-    int         zoom_pct;   /* 50, 75, 100, 150, 200 */
+    int         zoom_pct;   /* 25..400 */
+    int         fit_mode;   /* FW_FIT_NONE, FW_FIT_WIDTH, FW_FIT_PAGE */
     int         cur_page;   /* 0-based visible page */
     int         scroll_x;   /* px */
     int         scroll_y;   /* px */
@@ -771,8 +798,50 @@ int  fw_import_ascii(FwDocument *doc, const char *path, char *err, size_t errcap
 int  fw_export_ascii(const FwDocument *doc, const char *path, int wrap_cols, char *err, size_t errcap);
 int  fw_import_ftxt(FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_export_ftxt(const FwDocument *doc, const char *path, char *err, size_t errcap);
+/* DPI- and zoom-aware coordinate conversions (1 in = 720 dp) */
+static inline int fw_eff_dpi_x(const FwApp *app)
+{
+    return (app && app->prefs.screen_dpi_x > 16) ? (int)app->prefs.screen_dpi_x : 72;
+}
+
+static inline int fw_eff_dpi_y(const FwApp *app)
+{
+    return (app && app->prefs.screen_dpi_y > 16) ? (int)app->prefs.screen_dpi_y : 72;
+}
+
+static inline int fw_dp_to_px_x(const FwApp *app, int32_t dp)
+{
+    int z = (app && app->zoom_pct > 0) ? app->zoom_pct : 100;
+    return (int)(((int64_t)dp * z * fw_eff_dpi_x(app)) / 72000);
+}
+
+static inline int fw_dp_to_px_y(const FwApp *app, int32_t dp)
+{
+    int z = (app && app->zoom_pct > 0) ? app->zoom_pct : 100;
+    return (int)(((int64_t)dp * z * fw_eff_dpi_y(app)) / 72000);
+}
+
+static inline int32_t fw_px_to_dp_x(const FwApp *app, int px)
+{
+    int64_t denom = (int64_t)((app && app->zoom_pct > 0) ? app->zoom_pct : 100) * fw_eff_dpi_x(app);
+    if (denom < 1) denom = 1;
+    return (int32_t)(((int64_t)px * 72000) / denom);
+}
+
+static inline int32_t fw_px_to_dp_y(const FwApp *app, int px)
+{
+    int64_t denom = (int64_t)((app && app->zoom_pct > 0) ? app->zoom_pct : 100) * fw_eff_dpi_y(app);
+    if (denom < 1) denom = 1;
+    return (int32_t)(((int64_t)px * 72000) / denom);
+}
+
 int  fw_export_rtf(const FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_export_ps(const FwDocument *doc, const FwLayout *lay, const char *path, char *err, size_t errcap);
+/* export_docs.c */
+int  fw_export_pdf(const FwDocument *doc, const FwLayout *lay, const char *path, char *err, size_t errcap);
+int  fw_export_docx(const FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_save_document_auto(FwDocument *doc, const FwLayout *lay, const char *path, const FwPrefs *prefs,
+                           char *err, size_t errcap);
 int  fw_print_merge(const FwDocument *doc, const char *csv_path, const char *out_path, int as_ps,
                     int *out_records, char *err, size_t errcap);
 int  fw_save_prefs(const FwPrefs *prefs, const char *path);
@@ -797,6 +866,7 @@ int  fw_arexx_run_script(FwApp *app, const char *path, char *summary, size_t sum
 /* render.c */
 void fw_app_init(FwApp *app);
 void fw_app_free(FwApp *app);
+void fw_app_apply_fit_zoom(FwApp *app);
 void fw_render(FwApp *app);
 int  fw_save_ppm(const char *path, const uint32_t *fb, int w, int h);
 

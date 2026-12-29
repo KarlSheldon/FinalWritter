@@ -49,11 +49,18 @@ static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const ch
 {
     char chosen[256] = "";
     if (app->on_file_dialog && (dlg_id == FW_DLG_FILE_OPEN || dlg_id == FW_DLG_FILE_SAVE ||
+                                dlg_id == FW_DLG_FILE_SAVE_DOCX || dlg_id == FW_DLG_FILE_SAVE_RTF ||
+                                dlg_id == FW_DLG_FILE_EXPORT_PDF ||
                                 dlg_id == FW_DLG_FILE_ILBM || dlg_id == FW_DLG_FILE_MERGE ||
                                 dlg_id == FW_DLG_FILE_AREXX || dlg_id == FW_DLG_FILE_FONT)) {
-        int rc = app->on_file_dialog(app, dlg_id == FW_DLG_FILE_SAVE,
+        int is_save = (dlg_id == FW_DLG_FILE_SAVE || dlg_id == FW_DLG_FILE_SAVE_DOCX ||
+                       dlg_id == FW_DLG_FILE_SAVE_RTF || dlg_id == FW_DLG_FILE_EXPORT_PDF);
+        int rc = app->on_file_dialog(app, is_save,
                                      dlg_id == FW_DLG_FILE_SAVE ? "Save Document" :
-                                     (dlg_id == FW_DLG_FILE_FONT ? "Open Outline Font" : "Select File"),
+                                     (dlg_id == FW_DLG_FILE_SAVE_DOCX ? "Save As DOCX" :
+                                     (dlg_id == FW_DLG_FILE_SAVE_RTF ? "Save As RTF" :
+                                     (dlg_id == FW_DLG_FILE_EXPORT_PDF ? "Export PDF" :
+                                     (dlg_id == FW_DLG_FILE_FONT ? "Open Outline Font" : "Select File")))),
                                      init_dir, chosen, sizeof(chosen));
         if (rc == 1 && chosen[0]) {
             char err[128] = "";
@@ -63,8 +70,26 @@ static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const ch
                     fw_ui_set_status(app, "Opened %s", chosen);
                 } else fw_ui_set_status(app, "Error: %s", err);
             } else if (dlg_id == FW_DLG_FILE_SAVE) {
-                if (fw_save_swrt(&app->doc, chosen, &app->prefs, err, sizeof(err)))
+                fw_layout_compute(&app->layout, &app->doc);
+                if (fw_save_document_auto(&app->doc, &app->layout, chosen, &app->prefs, err, sizeof(err)))
                     fw_ui_set_status(app, "Saved %s", chosen);
+                else fw_ui_set_status(app, "Error: %s", err);
+            } else if (dlg_id == FW_DLG_FILE_SAVE_DOCX) {
+                if (fw_export_docx(&app->doc, chosen, err, sizeof(err))) {
+                    fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
+                    app->doc.modified = 0;
+                    fw_ui_set_status(app, "Saved DOCX: %s", chosen);
+                } else fw_ui_set_status(app, "Error: %s", err);
+            } else if (dlg_id == FW_DLG_FILE_SAVE_RTF) {
+                if (fw_export_rtf(&app->doc, chosen, err, sizeof(err))) {
+                    fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
+                    app->doc.modified = 0;
+                    fw_ui_set_status(app, "Saved RTF: %s", chosen);
+                } else fw_ui_set_status(app, "Error: %s", err);
+            } else if (dlg_id == FW_DLG_FILE_EXPORT_PDF) {
+                fw_layout_compute(&app->layout, &app->doc);
+                if (fw_export_pdf(&app->doc, &app->layout, chosen, err, sizeof(err)))
+                    fw_ui_set_status(app, "Exported PDF: %s", chosen);
                 else fw_ui_set_status(app, "Error: %s", err);
             } else if (dlg_id == FW_DLG_FILE_ILBM) {
                 FwGraphic g;
@@ -151,12 +176,14 @@ static void populate_opt_dlg(FwApp *app)
         snprintf(app->dlg_items[5], 48, "Tabs Placed: %d (click to clear)", (int)f->tab_count);
         app->dlg_item_count = 6;
     } else if (app->dlg_id == FW_DLG_PRINT) {
-        fw_strlcpy(app->dlg_items[0], "Export PostScript -> output.ps", 48);
-        fw_strlcpy(app->dlg_items[1], "Export Plain ASCII -> output.txt", 48);
-        fw_strlcpy(app->dlg_items[2], "Export IFF FTXT -> output.ftxt", 48);
-        fw_strlcpy(app->dlg_items[3], "Export RTF -> output.rtf", 48);
-        fw_strlcpy(app->dlg_items[4], "Print Merge (open CSV...)", 48);
-        app->dlg_item_count = 5;
+        fw_strlcpy(app->dlg_items[0], "Export PDF -> output.pdf", 48);
+        fw_strlcpy(app->dlg_items[1], "Save As Word (.docx) -> output.docx", 48);
+        fw_strlcpy(app->dlg_items[2], "Save As RTF -> output.rtf", 48);
+        fw_strlcpy(app->dlg_items[3], "Export PostScript -> output.ps", 48);
+        fw_strlcpy(app->dlg_items[4], "Export Plain ASCII -> output.txt", 48);
+        fw_strlcpy(app->dlg_items[5], "Export IFF FTXT -> output.ftxt", 48);
+        fw_strlcpy(app->dlg_items[6], "Print Merge (open CSV...)", 48);
+        app->dlg_item_count = 7;
     } else if (app->dlg_id == FW_DLG_PREFS) {
         FwPrefs *p = &app->prefs;
         snprintf(app->dlg_items[0], 48, "Units: %s", p->units == 1 ? "cm" : (p->units == 2 ? "Points" : "Inches"));
@@ -165,7 +192,9 @@ static void populate_opt_dlg(FwApp *app)
         snprintf(app->dlg_items[3], 48, "Make .BAK Backups: %s", p->make_backup ? "YES" : "NO");
         snprintf(app->dlg_items[4], 48, "Auto-Suggest Speller: %s", p->auto_suggest ? "YES" : "NO");
         snprintf(app->dlg_items[5], 48, "ASCII Export Wrap: %d cols", (int)p->ascii_wrap_cols);
-        app->dlg_item_count = 6;
+        snprintf(app->dlg_items[6], 48, "Screen DPI: %dx%d%s", (int)p->screen_dpi_x, (int)p->screen_dpi_y,
+                 p->screen_dpi_x != p->screen_dpi_y ? " (AGA 2:1)" : (p->screen_dpi_x == 144 ? " (HiDPI)" : (p->screen_dpi_x == 96 ? " (RTG)" : " (Classic)")));
+        app->dlg_item_count = 7;
     } else if (app->dlg_id == FW_DLG_STYLES) {
         for (i = 0; i < app->doc.style_count && i < 8; i++) {
             snprintf(app->dlg_items[i], 48, "Apply: %s (%dpt)", app->doc.styles[i].name, (int)app->doc.styles[i].attr.size_pt);
@@ -276,12 +305,24 @@ int fw_exec_command(FwApp *app, int cmd_id)
         case FW_CMD_SAVE:
             if (strcmp(app->doc.filename, "Untitled") == 0) {
                 open_file_dlg(app, FW_DLG_FILE_SAVE, app->prefs.doc_drawer, "Document.fw");
-            } else if (fw_save_swrt(&app->doc, app->doc.filename, &app->prefs, err, sizeof(err))) {
-                fw_ui_set_status(app, "Saved %s", app->doc.filename);
-            } else fw_ui_set_status(app, "Save failed: %s", err);
+            } else {
+                fw_layout_compute(&app->layout, &app->doc);
+                if (fw_save_document_auto(&app->doc, &app->layout, app->doc.filename, &app->prefs, err, sizeof(err))) {
+                    fw_ui_set_status(app, "Saved %s", app->doc.filename);
+                } else fw_ui_set_status(app, "Save failed: %s", err);
+            }
             break;
         case FW_CMD_SAVEAS:
             open_file_dlg(app, FW_DLG_FILE_SAVE, app->prefs.doc_drawer, app->doc.filename);
+            break;
+        case FW_CMD_SAVE_DOCX:
+            open_file_dlg(app, FW_DLG_FILE_SAVE_DOCX, app->prefs.doc_drawer, "Document.docx");
+            break;
+        case FW_CMD_SAVE_RTF:
+            open_file_dlg(app, FW_DLG_FILE_SAVE_RTF, app->prefs.doc_drawer, "Document.rtf");
+            break;
+        case FW_CMD_EXPORT_PDF:
+            open_file_dlg(app, FW_DLG_FILE_EXPORT_PDF, app->prefs.doc_drawer, "Document.pdf");
             break;
         case FW_CMD_EXPORT_ASCII:
             fw_export_ascii(&app->doc, "output.txt", app->prefs.ascii_wrap_cols, err, sizeof(err));
@@ -293,7 +334,7 @@ int fw_exec_command(FwApp *app, int cmd_id)
             break;
         case FW_CMD_EXPORT_RTF:
             fw_export_rtf(&app->doc, "output.rtf", err, sizeof(err));
-            fw_ui_set_status(app, "Exported RTF -> output.rtf");
+            fw_ui_set_status(app, "Saved RTF -> output.rtf");
             break;
         case FW_CMD_EXPORT_PS:
             fw_layout_compute(&app->layout, &app->doc);
@@ -354,13 +395,62 @@ int fw_exec_command(FwApp *app, int cmd_id)
             if (app->doc.has_copied_ruler) { *pf = app->doc.copied_ruler; app->layout.dirty = 1; fw_ui_set_status(app, "Pasted ruler"); }
             break;
 
-        case FW_CMD_VIEW_50:  app->zoom_pct = 50;  break;
-        case FW_CMD_VIEW_75:  app->zoom_pct = 75;  break;
-        case FW_CMD_VIEW_100: app->zoom_pct = 100; break;
-        case FW_CMD_VIEW_150: app->zoom_pct = 150; break;
-        case FW_CMD_VIEW_200: app->zoom_pct = 200; break;
-        case FW_CMD_ZOOM_IN:  if (app->zoom_pct < 200) app->zoom_pct += 25; break;
-        case FW_CMD_ZOOM_OUT: if (app->zoom_pct > 50) app->zoom_pct -= 25; break;
+        case FW_CMD_VIEW_25:  app->fit_mode = FW_FIT_NONE; app->zoom_pct = 25;  break;
+        case FW_CMD_VIEW_50:  app->fit_mode = FW_FIT_NONE; app->zoom_pct = 50;  break;
+        case FW_CMD_VIEW_75:  app->fit_mode = FW_FIT_NONE; app->zoom_pct = 75;  break;
+        case FW_CMD_VIEW_100: app->fit_mode = FW_FIT_NONE; app->zoom_pct = 100; break;
+        case FW_CMD_VIEW_125: app->fit_mode = FW_FIT_NONE; app->zoom_pct = 125; break;
+        case FW_CMD_VIEW_150: app->fit_mode = FW_FIT_NONE; app->zoom_pct = 150; break;
+        case FW_CMD_VIEW_200: app->fit_mode = FW_FIT_NONE; app->zoom_pct = 200; break;
+        case FW_CMD_VIEW_300: app->fit_mode = FW_FIT_NONE; app->zoom_pct = 300; break;
+        case FW_CMD_VIEW_400: app->fit_mode = FW_FIT_NONE; app->zoom_pct = 400; break;
+        case FW_CMD_VIEW_FIT_WIDTH:
+            app->fit_mode = FW_FIT_WIDTH;
+            fw_app_apply_fit_zoom(app);
+            fw_ui_set_status(app, "Zoom: Fit Width (%d%%)", app->zoom_pct);
+            break;
+        case FW_CMD_VIEW_FIT_PAGE:
+            app->fit_mode = FW_FIT_PAGE;
+            fw_app_apply_fit_zoom(app);
+            fw_ui_set_status(app, "Zoom: Fit Page (%d%%)", app->zoom_pct);
+            break;
+        case FW_CMD_ZOOM_IN: {
+            static const int zsteps[] = { 25, 33, 50, 67, 75, 100, 125, 150, 200, 250, 300, 400 };
+            int k, nxt = 400;
+            for (k = 0; k < 12; k++) {
+                if (zsteps[k] > app->zoom_pct) { nxt = zsteps[k]; break; }
+            }
+            app->fit_mode = FW_FIT_NONE;
+            app->zoom_pct = nxt;
+            fw_ui_set_status(app, "Zoom: %d%%", app->zoom_pct);
+            break;
+        }
+        case FW_CMD_ZOOM_OUT: {
+            static const int zsteps[] = { 25, 33, 50, 67, 75, 100, 125, 150, 200, 250, 300, 400 };
+            int k, prev = 25;
+            for (k = 11; k >= 0; k--) {
+                if (zsteps[k] < app->zoom_pct) { prev = zsteps[k]; break; }
+            }
+            app->fit_mode = FW_FIT_NONE;
+            app->zoom_pct = prev;
+            fw_ui_set_status(app, "Zoom: %d%%", app->zoom_pct);
+            break;
+        }
+        case FW_CMD_DPI_CYCLE: {
+            if (app->prefs.screen_dpi_x == 72 && app->prefs.screen_dpi_y == 72) {
+                app->prefs.screen_dpi_x = 96; app->prefs.screen_dpi_y = 96;
+            } else if (app->prefs.screen_dpi_x == 96) {
+                app->prefs.screen_dpi_x = 120; app->prefs.screen_dpi_y = 120;
+            } else if (app->prefs.screen_dpi_x == 120) {
+                app->prefs.screen_dpi_x = 144; app->prefs.screen_dpi_y = 144;
+            } else if (app->prefs.screen_dpi_x == 144) {
+                app->prefs.screen_dpi_x = 72; app->prefs.screen_dpi_y = 36;
+            } else {
+                app->prefs.screen_dpi_x = 72; app->prefs.screen_dpi_y = 72;
+            }
+            fw_ui_set_status(app, "Display DPI: %dx%d", (int)app->prefs.screen_dpi_x, (int)app->prefs.screen_dpi_y);
+            break;
+        }
         case FW_CMD_INSERT_PB: pf->page_break_before = 1; app->layout.dirty = 1; fw_ui_set_status(app, "Page break inserted"); break;
         case FW_CMD_REMOVE_PB: pf->page_break_before = 0; app->layout.dirty = 1; fw_ui_set_status(app, "Page break removed"); break;
         case FW_CMD_GOTO_PAGE:
@@ -480,6 +570,8 @@ static void handle_dlg_hit(FwApp *app, int param)
     if (param == 99) { app->dlg_id = FW_DLG_NONE; app->dirty_render = 1; return; }
 
     if (app->dlg_id == FW_DLG_FILE_OPEN || app->dlg_id == FW_DLG_FILE_SAVE ||
+        app->dlg_id == FW_DLG_FILE_SAVE_DOCX || app->dlg_id == FW_DLG_FILE_SAVE_RTF ||
+        app->dlg_id == FW_DLG_FILE_EXPORT_PDF ||
         app->dlg_id == FW_DLG_FILE_ILBM || app->dlg_id == FW_DLG_FILE_MERGE ||
         app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_FONT) {
         if (param >= 100) {
@@ -508,8 +600,26 @@ static void handle_dlg_hit(FwApp *app, int param)
                     fw_ui_set_status(app, "Opened %s", full);
                 } else fw_ui_set_status(app, "Error: %s", err);
             } else if (app->dlg_id == FW_DLG_FILE_SAVE) {
-                if (fw_save_swrt(&app->doc, full, &app->prefs, err, sizeof(err)))
+                fw_layout_compute(&app->layout, &app->doc);
+                if (fw_save_document_auto(&app->doc, &app->layout, full, &app->prefs, err, sizeof(err)))
                     fw_ui_set_status(app, "Saved %s", full);
+                else fw_ui_set_status(app, "Error: %s", err);
+            } else if (app->dlg_id == FW_DLG_FILE_SAVE_DOCX) {
+                if (fw_export_docx(&app->doc, full, err, sizeof(err))) {
+                    fw_strlcpy(app->doc.filename, full, sizeof(app->doc.filename));
+                    app->doc.modified = 0;
+                    fw_ui_set_status(app, "Saved DOCX: %s", full);
+                } else fw_ui_set_status(app, "Error: %s", err);
+            } else if (app->dlg_id == FW_DLG_FILE_SAVE_RTF) {
+                if (fw_export_rtf(&app->doc, full, err, sizeof(err))) {
+                    fw_strlcpy(app->doc.filename, full, sizeof(app->doc.filename));
+                    app->doc.modified = 0;
+                    fw_ui_set_status(app, "Saved RTF: %s", full);
+                } else fw_ui_set_status(app, "Error: %s", err);
+            } else if (app->dlg_id == FW_DLG_FILE_EXPORT_PDF) {
+                fw_layout_compute(&app->layout, &app->doc);
+                if (fw_export_pdf(&app->doc, &app->layout, full, err, sizeof(err)))
+                    fw_ui_set_status(app, "Exported PDF: %s", full);
                 else fw_ui_set_status(app, "Error: %s", err);
             } else if (app->dlg_id == FW_DLG_FILE_ILBM) {
                 FwGraphic g; memset(&g, 0, sizeof(g));
@@ -652,12 +762,14 @@ static void handle_dlg_hit(FwApp *app, int param)
         else if (param == 105) f->tab_count = 0;
         if (app->dlg_id == FW_DLG_PARAGRAPH) populate_opt_dlg(app);
     } else if (app->dlg_id == FW_DLG_PRINT) {
-        if (param == 100) fw_exec_command(app, FW_CMD_EXPORT_PS);
-        else if (param == 101) fw_exec_command(app, FW_CMD_EXPORT_ASCII);
-        else if (param == 102) fw_exec_command(app, FW_CMD_EXPORT_FTXT);
-        else if (param == 103) fw_exec_command(app, FW_CMD_EXPORT_RTF);
-        else if (param == 104) fw_exec_command(app, FW_CMD_PRINT_MERGE);
-        app->dlg_id = FW_DLG_NONE;
+        if (param == 100) fw_exec_command(app, FW_CMD_EXPORT_PDF);
+        else if (param == 101) fw_exec_command(app, FW_CMD_SAVE_DOCX);
+        else if (param == 102) fw_exec_command(app, FW_CMD_SAVE_RTF);
+        else if (param == 103) fw_exec_command(app, FW_CMD_EXPORT_PS);
+        else if (param == 104) fw_exec_command(app, FW_CMD_EXPORT_ASCII);
+        else if (param == 105) fw_exec_command(app, FW_CMD_EXPORT_FTXT);
+        else if (param == 106) fw_exec_command(app, FW_CMD_PRINT_MERGE);
+        if (app->dlg_id == FW_DLG_PRINT) app->dlg_id = FW_DLG_NONE;
     } else if (app->dlg_id == FW_DLG_PREFS) {
         if (param == 1) app->dlg_id = FW_DLG_NONE;
         else if (param == 100) app->prefs.units = (uint8_t)((app->prefs.units + 1) % 3);
@@ -666,6 +778,7 @@ static void handle_dlg_hit(FwApp *app, int param)
         else if (param == 103) app->prefs.make_backup = !app->prefs.make_backup;
         else if (param == 104) app->prefs.auto_suggest = !app->prefs.auto_suggest;
         else if (param == 105) app->prefs.ascii_wrap_cols = (uint8_t)(app->prefs.ascii_wrap_cols == 72 ? 80 : (app->prefs.ascii_wrap_cols == 80 ? 0 : 72));
+        else if (param == 106) fw_exec_command(app, FW_CMD_DPI_CYCLE);
         if (app->dlg_id == FW_DLG_PREFS) populate_opt_dlg(app);
     } else if (app->dlg_id == FW_DLG_STYLES) {
         if (param >= 100 && param - 100 < app->doc.style_count) {
@@ -722,6 +835,12 @@ void fw_ui_mouse_down(FwApp *app, int x, int y, int button, int shift, int dbl)
                 else if (h->param == 2 && app->cur_page > 0) app->cur_page--;
                 else if (h->param == 3 && app->cur_page + 1 < app->layout.page_count) app->cur_page++;
                 else if (h->param == 4) app->cur_page = app->layout.page_count - 1;
+                else if (h->param == 5) { app->fit_mode = FW_FIT_NONE; app->zoom_pct = 100; fw_ui_set_status(app, "Zoom: 100%%"); }
+                else if (h->param == 6) {
+                    if (app->fit_mode == FW_FIT_NONE) fw_exec_command(app, FW_CMD_VIEW_FIT_WIDTH);
+                    else if (app->fit_mode == FW_FIT_WIDTH) fw_exec_command(app, FW_CMD_VIEW_FIT_PAGE);
+                    else { app->fit_mode = FW_FIT_NONE; app->zoom_pct = 100; fw_ui_set_status(app, "Zoom: 100%%"); }
+                }
                 app->dirty_render = 1;
                 return;
             }
@@ -736,6 +855,17 @@ void fw_ui_mouse_down(FwApp *app, int x, int y, int button, int shift, int dbl)
                 app->dirty_render = 1;
                 return;
             }
+            if (h->kind == 6) {
+                int max_sx = app->content_total_w - app->canvas_w;
+                if (max_sx < 0) max_sx = 0;
+                if (h->param == 2) app->scroll_x -= 32;
+                else if (h->param == 3) app->scroll_x += 32;
+                else app->scroll_x = ((x - app->canvas_x) * max_sx) / (app->canvas_w > 24 ? app->canvas_w - 24 : 1);
+                if (app->scroll_x < 0) app->scroll_x = 0;
+                if (app->scroll_x > max_sx) app->scroll_x = max_sx;
+                app->dirty_render = 1;
+                return;
+            }
         }
     }
     if (app->dlg_id != FW_DLG_NONE) return;
@@ -744,7 +874,7 @@ void fw_ui_mouse_down(FwApp *app, int x, int y, int button, int shift, int dbl)
     if (app->prefs.ruler_mode > 0 && y >= app->ruler_y && y < app->ruler_y + 20 &&
         x >= app->ruler_x0 && x < app->ruler_x0 + app->ruler_w) {
         FwParaFmt *pf = &app->doc.secs[app->doc.active_sec].paras[app->doc.cur_para].fmt;
-        int32_t dp = ((x - app->page_scr_x) * 1000) / app->zoom_pct - app->doc.setup.margin_left;
+        int32_t dp = fw_px_to_dp_x(app, x - app->page_scr_x) - app->doc.setup.margin_left;
         if (dp >= 0 && pf->tab_count < FW_MAX_TABS) {
             pf->tabs[pf->tab_count].pos_dp = dp;
             pf->tabs[pf->tab_count].align = app->doc.active_tab_align;
@@ -758,8 +888,8 @@ void fw_ui_mouse_down(FwApp *app, int x, int y, int button, int shift, int dbl)
     /* Click inside document canvas */
     if (x >= app->canvas_x && x < app->canvas_x + app->canvas_w &&
         y >= app->canvas_y && y < app->canvas_y + app->canvas_h) {
-        int32_t px_dp = ((x - app->page_scr_x) * 1000) / app->zoom_pct;
-        int32_t py_dp = ((y - app->page_scr_y) * 1000) / app->zoom_pct;
+        int32_t px_dp = fw_px_to_dp_x(app, x - app->page_scr_x);
+        int32_t py_dp = fw_px_to_dp_y(app, y - app->page_scr_y);
 
         if (app->doc.active_tool == FW_TOOL_TEXT) {
             int p, c;
@@ -804,8 +934,8 @@ void fw_ui_mouse_down(FwApp *app, int x, int y, int button, int shift, int dbl)
 void fw_ui_mouse_move(FwApp *app, int x, int y)
 {
     if (app->drag_mode == 1) {
-        int32_t px_dp = ((x - app->page_scr_x) * 1000) / app->zoom_pct;
-        int32_t py_dp = ((y - app->page_scr_y) * 1000) / app->zoom_pct;
+        int32_t px_dp = fw_px_to_dp_x(app, x - app->page_scr_x);
+        int32_t py_dp = fw_px_to_dp_y(app, y - app->page_scr_y);
         int p, c;
         fw_layout_point_to_pos(&app->layout, &app->doc, app->doc.active_sec, app->cur_page, px_dp, py_dp, &p, &c);
         if (!app->doc.sel_active) {
@@ -818,8 +948,8 @@ void fw_ui_mouse_move(FwApp *app, int x, int y)
         app->dirty_render = 1;
     } else if (app->drag_mode == 3 && app->doc.selected_gfx >= 0) {
         FwGraphic *g = &app->doc.gfx[app->doc.selected_gfx];
-        g->x = app->drag_gfx_orig_x + ((x - app->drag_start_x) * 1000) / app->zoom_pct;
-        g->y = app->drag_gfx_orig_y + ((y - app->drag_start_y) * 1000) / app->zoom_pct;
+        g->x = app->drag_gfx_orig_x + fw_px_to_dp_x(app, x - app->drag_start_x);
+        g->y = app->drag_gfx_orig_y + fw_px_to_dp_y(app, y - app->drag_start_y);
         app->doc.modified = 1;
         app->dirty_render = 1;
     }
@@ -828,10 +958,10 @@ void fw_ui_mouse_move(FwApp *app, int x, int y)
 void fw_ui_mouse_up(FwApp *app, int x, int y)
 {
     if (app->drag_mode == 2) {
-        int32_t x0 = ((app->drag_start_x - app->page_scr_x) * 1000) / app->zoom_pct;
-        int32_t y0 = ((app->drag_start_y - app->page_scr_y) * 1000) / app->zoom_pct;
-        int32_t x1 = ((x - app->page_scr_x) * 1000) / app->zoom_pct;
-        int32_t y1 = ((y - app->page_scr_y) * 1000) / app->zoom_pct;
+        int32_t x0 = fw_px_to_dp_x(app, app->drag_start_x - app->page_scr_x);
+        int32_t y0 = fw_px_to_dp_y(app, app->drag_start_y - app->page_scr_y);
+        int32_t x1 = fw_px_to_dp_x(app, x - app->page_scr_x);
+        int32_t y1 = fw_px_to_dp_y(app, y - app->page_scr_y);
         if (abs(x1 - x0) > 60 || abs(y1 - y0) > 60) {
             FwGraphic g;
             memset(&g, 0, sizeof(g));

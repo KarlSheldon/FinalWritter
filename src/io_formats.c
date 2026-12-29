@@ -679,71 +679,6 @@ int fw_load_document_auto(FwDocument *doc, const char *path, char *err, size_t e
     return fw_import_ascii(doc, path, err, errcap);
 }
 
-int fw_export_rtf(const FwDocument *doc, const char *path, char *err, size_t errcap)
-{
-    FILE *fp = fopen(path, "w");
-    const FwSection *sec = &doc->secs[FW_SEC_BODY];
-    int p;
-    if (!fp) {
-        if (err && errcap) snprintf(err, errcap, "Cannot write %s", path);
-        return 0;
-    }
-    {
-        int fi, fcnt = fw_fonts_count();
-        fprintf(fp, "{\\rtf1\\ansi\\deff0{\\fonttbl");
-        for (fi = 0; fi < fcnt; fi++) {
-            FwFontInfo info;
-            const char *fam = "\\froman";
-            const char *nm = fw_fonts_name(fi);
-            if (fw_fonts_get_info(fi, &info) && info.is_fixed) fam = "\\fmodern";
-            else if (strstr(nm, "Sans") || strstr(nm, "sans") || strstr(nm, "Helv") || strstr(nm, "Loma")) fam = "\\fswiss";
-            else if (strstr(nm, "Mono") || strstr(nm, "Courier") || strstr(nm, "Topaz")) fam = "\\fmodern";
-            fprintf(fp, "{\\f%d%s %s;}", fi, fam, nm);
-        }
-        fprintf(fp, "}\n");
-    }
-    for (p = 0; p < sec->count; p++) {
-        const FwParagraph *par = &sec->paras[p];
-        int i = 0;
-        const char *al = "\\ql";
-        if (par->fmt.align == FW_ALIGN_CENTER) al = "\\qc";
-        else if (par->fmt.align == FW_ALIGN_RIGHT) al = "\\qr";
-        else if (par->fmt.align == FW_ALIGN_FULL) al = "\\qj";
-        fprintf(fp, "\\pard%s ", al);
-        while (i < par->len) {
-            const FwTextAttr *a = &doc->attrs.items[par->attr_ids[i]];
-            int j = i;
-            fprintf(fp, "{\\f%d\\fs%d", (int)a->font_id, (int)a->size_pt * 2);
-            if (a->style_flags & FW_STYLE_BOLD) fputs("\\b", fp);
-            if (a->style_flags & FW_STYLE_ITALIC) fputs("\\i", fp);
-            if (a->style_flags & (FW_STYLE_UNDERLINE | FW_STYLE_DBLUNDER)) fputs("\\ul", fp);
-            fputc(' ', fp);
-            while (j < par->len && par->attr_ids[j] == par->attr_ids[i]) {
-                char c = par->text[j];
-                if (c == '\\' || c == '{' || c == '}') { fputc('\\', fp); fputc(c, fp); }
-                else if (c == FW_FIELD_START) {
-                    char exp[96];
-                    int k = j + 1;
-                    while (k < par->len && par->text[k] != FW_FIELD_END) k++;
-                    if (k < par->len) k++;
-                    fw_doc_expand_text(doc, 1, par->text + j, k - j, exp, sizeof(exp));
-                    fputs(exp, fp);
-                    j = k - 1;
-                } else {
-                    fputc(c, fp);
-                }
-                j++;
-            }
-            fputs("}", fp);
-            i = j;
-        }
-        fputs("\\par\n", fp);
-    }
-    fputs("}\n", fp);
-    fclose(fp);
-    return 1;
-}
-
 static void ps_escape_puts(FILE *fp, const char *s)
 {
     while (*s) {
@@ -1030,6 +965,7 @@ int fw_save_prefs(const FwPrefs *p, const char *path)
     fprintf(fp, "NO_ICON=%u\nAUTO_SUGGEST=%u\nHYPHEN_DEFAULT=%u\nASCII_WRAP=%u\n",
             (unsigned)p->no_icon, (unsigned)p->auto_suggest,
             (unsigned)p->hyphen_default, (unsigned)p->ascii_wrap_cols);
+    fprintf(fp, "SCREEN_DPI_X=%d\nSCREEN_DPI_Y=%d\n", (int)p->screen_dpi_x, (int)p->screen_dpi_y);
     fprintf(fp, "DOCDRAWER=%s\nGFXDRAWER=%s\nMACRODRAWER=%s\nFONTDRAWER=%s\n",
             p->doc_drawer, p->gfx_drawer, p->macro_drawer, p->font_drawer);
     fclose(fp);
@@ -1057,6 +993,8 @@ int fw_load_prefs(FwPrefs *p, const char *path)
         else if (fw_strcasecmp(line, "AUTO_SUGGEST") == 0) p->auto_suggest = (uint8_t)atoi(eq);
         else if (fw_strcasecmp(line, "HYPHEN_DEFAULT") == 0) p->hyphen_default = (uint8_t)atoi(eq);
         else if (fw_strcasecmp(line, "ASCII_WRAP") == 0) p->ascii_wrap_cols = (uint8_t)atoi(eq);
+        else if (fw_strcasecmp(line, "SCREEN_DPI_X") == 0) { int v = atoi(eq); if (v >= 36 && v <= 288) p->screen_dpi_x = v; }
+        else if (fw_strcasecmp(line, "SCREEN_DPI_Y") == 0) { int v = atoi(eq); if (v >= 36 && v <= 288) p->screen_dpi_y = v; }
         else if (fw_strcasecmp(line, "DOCDRAWER") == 0) fw_strlcpy(p->doc_drawer, eq, sizeof(p->doc_drawer));
         else if (fw_strcasecmp(line, "GFXDRAWER") == 0) fw_strlcpy(p->gfx_drawer, eq, sizeof(p->gfx_drawer));
         else if (fw_strcasecmp(line, "MACRODRAWER") == 0) fw_strlcpy(p->macro_drawer, eq, sizeof(p->macro_drawer));

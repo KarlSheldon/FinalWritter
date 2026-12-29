@@ -18,7 +18,11 @@ Clean-room SoftWood Final Copy II edition using toolbar.library v47.1.
 FinalWritter supports three AmigaOS display modes:
   * -WB  : Workbench public screen (default)
   * -CL  : Custom CyberGraphX v40+ RTG screen (32/24/16-bit)
-  * -CN  : Custom native AGA screen (640x256 / 640x512)
+  * -CN  : Custom native AGA screen (640x256 / 640x512; 72x36 DPI aspect)
+
+Display scaling supports 25%-400% zoom, Fit Page Width, Fit Whole Page,
+DPI presets (72/96/120/144/72x36), pure-integer bilinear ILBM scaling,
+and proportional horizontal/vertical scrollbars.
 
 When toolbar.library v47 is installed, menus attach directly to the
 window chrome and the Top & Left toolbars dock natively into the border.
@@ -38,12 +42,14 @@ and Ruler toggle (None / Top / Top+Side).
 
 @node "Formats" "File Formats & Printing"
   * IFF FORM SWRT (.fw)   : Native big-endian format (incl. FONT chunk)
+  * PDF 1.4 (.pdf)        : Vector shapes, Base-14 fonts, RGB images, xref
+  * Word OOXML (.docx)    : Pure C99 ZIP store (9 validated OOXML parts)
+  * Enhanced RTF (.rtf)   : fonttbl, colortbl, headers/footers, page setup
   * Fonts                 : TrueType (.ttf/.ttc), OpenType CFF (.otf),
                             Intellifont (.otag/.type + bullet.library v39+)
   * IFF FORM ILBM (.iff)  : Embedded planar/ByteRun1/24-bit graphics
   * IFF FORM FTXT (.ftxt) : Amiga formatted text exchange
   * Plain ASCII (.txt)    : Configurable word-wrap export
-  * RTF (.rtf)            : Dynamic font table export
   * PostScript Level 2    : Fonts, vector shapes & grayscale ILBM
   * CSV Print Merge       : Form letters from CSV data files
 @endnode
@@ -53,10 +59,11 @@ Execute macro scripts via the ARexx menu (AMacro_1 .. AMacro_5, Other...)
 or from CLI via: FinalWritter --arexx ARexx/AMacro_3.rexx doc.fw
 
 Supported commands:
-  NEW, OPEN, SAVE, SAVEAS, EXPORTASCII, EXPORTPS, EXPORTRTF, PRINT,
-  TYPE, NEWLINE, DELETE, CUT, COPY, PASTE, SELECTALL, OPENFONT, FONT,
-  FONTSIZE, STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT,
-  GOTOPAGE, VIEW, STATISTICS, SPELLCHECK, QUIT.
+  NEW, OPEN, SAVE, SAVEAS, EXPORTPDF, EXPORTDOCX/SAVEDOCX,
+  EXPORTRTF/SAVERTF, EXPORTASCII, EXPORTPS, PRINT, TYPE, NEWLINE,
+  DELETE, CUT, COPY, PASTE, SELECTALL, OPENFONT, FONT, FONTSIZE,
+  STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT, GOTOPAGE,
+  VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y], STATISTICS, SPELLCHECK, QUIT.
 @endnode
 
 @node "Keys" "Cursor & Keyboard Shortcuts"
@@ -75,11 +82,13 @@ Cursor movement:
 
 @node "CLI" "CLI Options & ToolTypes"
   -WB | -CL | -CN | --rtg | --aga | --width N | --height N | --no-toolbar
+  --zoom <25..400|fit-width|fit-page> | --dpi <36..288>
   --font path | --list-fonts | --dump out.ppm | --stats | --spell
-  --export-ps | --export-txt | --export-rtf | --export-ftxt
-  --merge csv out | --arexx script
+  --export-pdf | --export-docx | --save-docx | --export-rtf | --save-rtf
+  --export-ps | --export-txt | --export-ftxt | --merge csv out | --arexx script
 
 Workbench ToolTypes:
-  SCREEN, WIDTH, HEIGHT, TOOLBAR, WINMENU, DOCDRAWER, GFXDRAWER,
-  MACRODRAWER, FONTDRAWER=Fonts, MAKEBACKUP, STACK=262144.
+  SCREEN, WIDTH, HEIGHT, ZOOM=25..400|FITWIDTH|FITPAGE, DPI=36..288,
+  TOOLBAR, WINMENU, DOCDRAWER, GFXDRAWER, MACRODRAWER, FONTDRAWER=Fonts,
+  MAKEBACKUP, STACK=262144.
 @endnode

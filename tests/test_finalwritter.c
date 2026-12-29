@@ -292,6 +292,142 @@ static void test_outline_fonts(void)
     printf("PASS: outline fonts (TTF/OTF-CFF/Intellifont), AA coverage, kerning, SWRT FONT chunk, RTF, ARexx\n");
 }
 
+static void test_scaling_pdf_docx_rtf(void)
+{
+    FwApp app;
+    FwPrefs p1, p2;
+    char err[256], rep[256];
+    uint8_t *buf;
+    size_t sz, i;
+    FILE *fp;
+    int has_image = 0, has_page = 0, has_eof = 0, has_xref = 0;
+    char rtf_buf[32768];
+    size_t n;
+
+    fw_app_init(&app);
+    assert(fw_load_swrt(&app.doc, "support/Documents/Welcome.fw", err, sizeof(err)));
+    fw_layout_compute(&app.layout, &app.doc);
+    app.win_w = 800;
+    app.win_h = 600;
+
+    /* 1. Zoom bounds, Fit-Width, Fit-Page, DPI & AGA non-square aspect math */
+    app.prefs.screen_dpi_x = 96;
+    app.prefs.screen_dpi_y = 96;
+    app.zoom_pct = 100;
+    assert(fw_dp_to_px_x(&app, 720) == 96);
+    assert(fw_dp_to_px_y(&app, 720) == 96);
+    assert(fw_px_to_dp_x(&app, 96) == 720);
+    assert(fw_px_to_dp_y(&app, 96) == 720);
+
+    app.prefs.screen_dpi_x = 72;
+    app.prefs.screen_dpi_y = 36; /* AGA non-laced 2:1 aspect */
+    assert(fw_dp_to_px_x(&app, 720) == 72);
+    assert(fw_dp_to_px_y(&app, 720) == 36);
+    assert(fw_px_to_dp_y(&app, 36) == 720);
+
+    app.prefs.screen_dpi_x = 144;
+    app.prefs.screen_dpi_y = 144;
+    app.fit_mode = FW_FIT_WIDTH;
+    fw_app_apply_fit_zoom(&app);
+    assert(app.zoom_pct >= 25 && app.zoom_pct <= 400);
+
+    app.prefs.screen_dpi_x = 72;
+    app.prefs.screen_dpi_y = 72;
+    app.fit_mode = FW_FIT_PAGE;
+    fw_app_apply_fit_zoom(&app);
+    assert(app.zoom_pct >= 25 && app.zoom_pct <= 400);
+
+    /* Render across zoom modes, DPI, and horizontal scroll panning */
+    app.fit_mode = FW_FIT_NONE;
+    app.zoom_pct = 50;  fw_render(&app); assert(app.fb != NULL);
+    app.zoom_pct = 150; app.scroll_x = 120; fw_render(&app); assert(app.fb != NULL);
+    app.zoom_pct = 200; fw_render(&app); assert(app.fb != NULL);
+    app.prefs.screen_dpi_x = 96; app.prefs.screen_dpi_y = 96;
+    app.fit_mode = FW_FIT_WIDTH; fw_render(&app); assert(app.fb != NULL);
+    app.zoom_pct = 25; app.fit_mode = FW_FIT_NONE; fw_render(&app); assert(app.fb != NULL);
+    app.zoom_pct = 400; fw_render(&app); assert(app.fb != NULL);
+    app.prefs.screen_dpi_x = 72; app.prefs.screen_dpi_y = 72;
+    app.zoom_pct = 100; app.scroll_x = 0;
+
+    /* Prefs persistence for screen_dpi_x/y */
+    memset(&p1, 0, sizeof(p1));
+    p1.screen_dpi_x = 120;
+    p1.screen_dpi_y = 96;
+    assert(fw_save_prefs(&p1, "/tmp/fw_test_dpi.prefs"));
+    memset(&p2, 0, sizeof(p2));
+    assert(fw_load_prefs(&p2, "/tmp/fw_test_dpi.prefs"));
+    assert(p2.screen_dpi_x == 120 && p2.screen_dpi_y == 96);
+
+    /* 2. PDF 1.4 export on Welcome.fw & FontShowcase.fw */
+    assert(fw_export_pdf(&app.doc, &app.layout, "/tmp/fw_test_welcome.pdf", err, sizeof(err)));
+    fp = fopen("/tmp/fw_test_welcome.pdf", "rb");
+    assert(fp != NULL);
+    fseek(fp, 0, SEEK_END);
+    sz = (size_t)ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    assert(sz > 1000);
+    buf = (uint8_t *)malloc(sz + 1);
+    assert(buf != NULL);
+    assert(fread(buf, 1, sz, fp) == sz);
+    buf[sz] = '\0';
+    fclose(fp);
+    assert(memcmp(buf, "%PDF-1.4", 8) == 0);
+    for (i = 0; i < sz; i++) {
+        if (i + 15 <= sz && memcmp(buf + i, "/Subtype /Image", 15) == 0) has_image = 1;
+        if (i + 12 <= sz && memcmp(buf + i, "/Type /Page", 11) == 0 && buf[i + 11] != 's') has_page = 1;
+        if (i + 4 <= sz && memcmp(buf + i, "xref", 4) == 0) has_xref = 1;
+        if (i + 5 <= sz && memcmp(buf + i, "%%EOF", 5) == 0) has_eof = 1;
+    }
+    assert(has_image && has_page && has_xref && has_eof);
+    free(buf);
+
+    /* 3. DOCX export & auto-save */
+    assert(fw_export_docx(&app.doc, "/tmp/fw_test_welcome.docx", err, sizeof(err)));
+    assert(fw_save_document_auto(&app.doc, &app.layout, "/tmp/fw_test_auto.docx", &app.prefs, err, sizeof(err)));
+    assert(strcmp(app.doc.filename, "/tmp/fw_test_auto.docx") == 0);
+    assert(app.doc.modified == 0);
+    fp = fopen("/tmp/fw_test_auto.docx", "rb");
+    assert(fp != NULL);
+    assert(fgetc(fp) == 'P' && fgetc(fp) == 'K' && fgetc(fp) == 3 && fgetc(fp) == 4);
+    fclose(fp);
+
+    /* 4. Enhanced RTF export & auto-save */
+    assert(fw_export_rtf(&app.doc, "/tmp/fw_test_enhanced.rtf", err, sizeof(err)));
+    assert(fw_save_document_auto(&app.doc, &app.layout, "/tmp/fw_test_auto.rtf", &app.prefs, err, sizeof(err)));
+    assert(strcmp(app.doc.filename, "/tmp/fw_test_auto.rtf") == 0);
+    fp = fopen("/tmp/fw_test_enhanced.rtf", "r");
+    assert(fp != NULL);
+    n = fread(rtf_buf, 1, sizeof(rtf_buf) - 1, fp);
+    rtf_buf[n] = '\0';
+    fclose(fp);
+    assert(strstr(rtf_buf, "{\\rtf1") != NULL);
+    assert(strstr(rtf_buf, "{\\fonttbl") != NULL);
+    assert(strstr(rtf_buf, "{\\colortbl") != NULL);
+    assert(strstr(rtf_buf, "{\\header") != NULL);
+    assert(strstr(rtf_buf, "\\paperw") != NULL);
+    assert(strstr(rtf_buf, "\\cf") != NULL);
+    assert(strstr(rtf_buf, "\\ul") != NULL);
+
+    /* 5. FontShowcase.fw PDF */
+    assert(fw_load_swrt(&app.doc, "support/Documents/FontShowcase.fw", err, sizeof(err)));
+    fw_layout_compute(&app.layout, &app.doc);
+    assert(fw_export_pdf(&app.doc, &app.layout, "/tmp/fw_test_fonts.pdf", err, sizeof(err)));
+
+    /* 6. ARexx commands */
+    assert(fw_arexx_exec(&app, "VIEW FITWIDTH", rep, sizeof(rep)) == 0);
+    assert(app.fit_mode == FW_FIT_WIDTH);
+    assert(fw_arexx_exec(&app, "VIEW 150", rep, sizeof(rep)) == 0);
+    assert(app.fit_mode == FW_FIT_NONE && app.zoom_pct == 150);
+    assert(fw_arexx_exec(&app, "DPI 96", rep, sizeof(rep)) == 0);
+    assert(app.prefs.screen_dpi_x == 96 && app.prefs.screen_dpi_y == 96);
+    assert(fw_arexx_exec(&app, "EXPORTPDF \"/tmp/fw_test_arexx.pdf\"", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "SAVEDOCX \"/tmp/fw_test_arexx.docx\"", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "SAVERTF \"/tmp/fw_test_arexx.rtf\"", rep, sizeof(rep)) == 0);
+
+    fw_app_free(&app);
+    printf("PASS: scaling (25-400%%, Fit, DPI, AGA, HScroll), PDF 1.4, DOCX OOXML, enhanced RTF, ARexx\n");
+}
+
 int main(void)
 {
     test_doc_editing_and_undo();
@@ -300,6 +436,7 @@ int main(void)
     test_spell_thesaurus_arexx();
     test_render_dual_toolbar_modes();
     test_outline_fonts();
+    test_scaling_pdf_docx_rtf();
     printf("ALL FINALWRITTER HOST TESTS PASSED!\n");
     return 0;
 }

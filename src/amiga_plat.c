@@ -45,11 +45,13 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Open...",         (STRPTR)"O", 0, 0, (APTR)FW_CMD_OPEN },
     { NM_ITEM,  (STRPTR)"Save",            (STRPTR)"S", 0, 0, (APTR)FW_CMD_SAVE },
     { NM_ITEM,  (STRPTR)"Save As...",      (STRPTR)"W", 0, 0, (APTR)FW_CMD_SAVEAS },
+    { NM_ITEM,  (STRPTR)"Save As DOCX...", 0,           0, 0, (APTR)FW_CMD_SAVE_DOCX },
+    { NM_ITEM,  (STRPTR)"Save As RTF...",  0,           0, 0, (APTR)FW_CMD_SAVE_RTF },
     { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Export PDF...",   0,           0, 0, (APTR)FW_CMD_EXPORT_PDF },
+    { NM_ITEM,  (STRPTR)"Export PS...",    0,           0, 0, (APTR)FW_CMD_EXPORT_PS },
     { NM_ITEM,  (STRPTR)"Export ASCII...", 0,           0, 0, (APTR)FW_CMD_EXPORT_ASCII },
     { NM_ITEM,  (STRPTR)"Export FTXT...",  0,           0, 0, (APTR)FW_CMD_EXPORT_FTXT },
-    { NM_ITEM,  (STRPTR)"Export RTF...",   0,           0, 0, (APTR)FW_CMD_EXPORT_RTF },
-    { NM_ITEM,  (STRPTR)"Export PS...",    0,           0, 0, (APTR)FW_CMD_EXPORT_PS },
     { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Print...",        (STRPTR)"P", 0, 0, (APTR)FW_CMD_PRINT },
     { NM_ITEM,  (STRPTR)"Print Merge...",  0,           0, 0, (APTR)FW_CMD_PRINT_MERGE },
@@ -77,11 +79,18 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Paste Ruler",     (STRPTR)"1", 0, 0, (APTR)FW_CMD_PASTE_RULER },
 
     { NM_TITLE, (STRPTR)"Page", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Fit Page Width",  0,           0, 0, (APTR)FW_CMD_VIEW_FIT_WIDTH },
+    { NM_ITEM,  (STRPTR)"Fit Whole Page",  0,           0, 0, (APTR)FW_CMD_VIEW_FIT_PAGE },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"View 25%",        0,           0, 0, (APTR)FW_CMD_VIEW_25 },
     { NM_ITEM,  (STRPTR)"View 50%",        0,           0, 0, (APTR)FW_CMD_VIEW_50 },
     { NM_ITEM,  (STRPTR)"View 75%",        0,           0, 0, (APTR)FW_CMD_VIEW_75 },
     { NM_ITEM,  (STRPTR)"View 100%",       0,           0, 0, (APTR)FW_CMD_VIEW_100 },
+    { NM_ITEM,  (STRPTR)"View 125%",       0,           0, 0, (APTR)FW_CMD_VIEW_125 },
     { NM_ITEM,  (STRPTR)"View 150%",       0,           0, 0, (APTR)FW_CMD_VIEW_150 },
     { NM_ITEM,  (STRPTR)"View 200%",       0,           0, 0, (APTR)FW_CMD_VIEW_200 },
+    { NM_ITEM,  (STRPTR)"View 300%",       0,           0, 0, (APTR)FW_CMD_VIEW_300 },
+    { NM_ITEM,  (STRPTR)"View 400%",       0,           0, 0, (APTR)FW_CMD_VIEW_400 },
     { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Insert Break",    (STRPTR)"L", 0, 0, (APTR)FW_CMD_INSERT_PB },
     { NM_ITEM,  (STRPTR)"Remove Break",    0,           0, 0, (APTR)FW_CMD_REMOVE_PB },
@@ -262,6 +271,20 @@ int fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs)
             if (val) opts->req_width = atoi((const char *)val);
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"HEIGHT");
             if (val) opts->req_height = atoi((const char *)val);
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"ZOOM");
+            if (val) {
+                if (MatchToolValue(val, (STRPTR)"FITWIDTH")) opts->init_fit_mode = FW_FIT_WIDTH;
+                else if (MatchToolValue(val, (STRPTR)"FITPAGE")) opts->init_fit_mode = FW_FIT_PAGE;
+                else {
+                    int zp = atoi((const char *)val);
+                    if (zp >= 25 && zp <= 400) opts->init_zoom = zp;
+                }
+            }
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"DPI");
+            if (val) {
+                int dv = atoi((const char *)val);
+                if (dv >= 36 && dv <= 288) { opts->init_dpi_x = dv; opts->init_dpi_y = dv; }
+            }
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"TOOLBAR");
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_toolbar = 0;
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"WINMENU");
@@ -576,6 +599,10 @@ int fw_plat_run_gui(FwApp *app)
         if (ctx.screen) {
             ctx.own_screen = 1;
             ctx.is_rtg = 0;
+            if (!lace && app->opts.init_dpi_x == 0 && app->opts.init_dpi_y == 0) {
+                app->prefs.screen_dpi_x = 72;
+                app->prefs.screen_dpi_y = 36;
+            }
             LoadRGB32(&ctx.screen->ViewPort, aga_pal);
         }
     }

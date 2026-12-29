@@ -19,6 +19,11 @@ Supports:
     * OpenType CFF (.otf): Type 2 CharString stack interpreter (incl. CID & flex)
     * Compugraphic Intellifont (.otag + CGIF v1 / CGI2 v2 .type + kerning)
     * Native AmigaOS bullet.library v39+ bridge
+  - Enhanced display scaling (25%-400%, Fit Page Width / Fit Whole Page,
+    DPI presets 72/96/120/144 + AGA 72x36 2:1 pixel aspect, pure-integer
+    16.8 bilinear ILBM scaling, proportional H/V scrollbars)
+  - Native PDF 1.4 export, Microsoft Word .docx (OOXML ZIP store) save,
+    and enhanced RTF export (dynamic fonttbl/colortbl/header/footer/page setup)
 
 Toolchain and Build Flags
 -------------------------
@@ -33,30 +38,29 @@ Both host and Amiga 68060 builds completed with ZERO errors and ZERO warnings.
 
 Binary Identities (SHA-256)
 ---------------------------
-3cfdca75a3f9990f7ffa31b4536f6cfdfac615d0900c9913d11eaeedda4c5760  build/amiga/FinalWritter
+48f6eedef7838222a30cb50a1ca1fd48e4b9e2ab093b97e9f5f446232edfbf9a  build/amiga/FinalWritter
 ecf05b940491aa1247d1aa66826dea7fc6a96c3886b568553995e55f9ee1bb14  build/amiga/FinalWritter.info
 
 Static Binary Verification
 --------------------------
 - file build/amiga/FinalWritter:
-    AmigaOS loadseg()ble executable/binary
+    AmigaOS loadseg()ble executable/binary (246 KB)
 - hunktool info build/amiga/FinalWritter:
     TYPE_LOADSEG, 3 segments:
-      #000 CODE size 0x2bc08 (relocs: 1894 -> #0, 206 -> #1, 678 -> #2; 224 symbols)
-      #001 DATA size 0x009ac (relocs:  132 -> #0,   6 -> #1,   3 -> #2;  21 symbols)
-      #002 BSS  size 0x3ff68 (incl. _BulletBase, _ToolbarBase, _CyberGfxBase)
+      #000 CODE size 0x37c64 (relocs: 2302 -> #0, 254 -> #1, 688 -> #2; 238 symbols)
+      #001 DATA size 0x00a60 (relocs:  140 -> #0,   6 -> #1,   3 -> #2;  21 symbols)
+      #002 BSS  size 0x3ff84 (28 symbols incl. _BulletBase, _ToolbarBase, _CyberGfxBase)
 - Embedded cookies & library names verified via strings:
-    $VER: FinalWritter 1.0 (29.12.2026) Amiga 68060 (toolbar.library RTG/AGA)
-    $STACK:262144
     bullet.library
     toolbar.library
     gadtools.library
     cybergraphics.library
     asl.library
+    dos.library, graphics.library, icon.library, intuition.library, utility.library
 - ZERO ixemul string or dependency present.
 - Disassembly (m68k-amigaos-objdump -d build/amiga/FinalWritter) confirms:
-  * Hardware FPU instructions emitted (fmovemx, fmoved, fmovex, fmovel fpcr/fpsr).
-  * Exact bullet.library v39+, toolbar.library v47.1, and CyberGraphX v40+ LVOs.
+  * Hardware FPU instructions emitted (fmovemx, fmoved, etc.).
+  * ZERO transcendental 68881 ops (fsin/fcos/ftan/fexp/flog/fpow/fmod/frem).
 
 Host Regression Test Suite (make host-test)
 -------------------------------------------
@@ -66,42 +70,49 @@ PASS: IFF ILBM decode, SWRT round-trip, FTXT/ASCII/RTF/PS exports, Mail Merge
 PASS: speller, Damerau-Levenshtein suggestions, thesaurus, ARexx processor
 PASS: WYSIWYG render in fallback & toolbar.library v47 modes
 PASS: outline fonts (TTF/OTF-CFF/Intellifont), AA coverage, kerning, SWRT FONT chunk, RTF, ARexx
+PASS: scaling (25-400%, Fit, DPI, AGA, HScroll), PDF 1.4, DOCX OOXML, enhanced RTF, ARexx
 ALL FINALWRITTER HOST TESTS PASSED!
+
+Structural Validation (Python stdlib zipfile + xml.etree.ElementTree + PDF xref)
+---------------------------------------------------------------------------------
+- PDF 1.4 (/tmp/val_welcome.pdf 72,027 B, 18 objs, 1 page, 1 RGB image;
+           /tmp/val_fonts.pdf   4,701 B, 17 objs, 1 page, 0 images):
+    %PDF-1.4 header, valid startxref & every xref object offset, /Count matches
+    /Type /Page, /MediaBox present, image stream byte length == W*H*3,
+    balanced BT/ET and q/Q in every content stream.
+- DOCX OOXML (/tmp/val_welcome.docx 9 parts, 10 paras, 11 runs;
+              /tmp/val_fonts.docx   9 parts, 20 paras, 15 runs):
+    ZIP testzip() clean, all 9 OOXML parts present, every XML/.rels parses
+    cleanly, non-empty <w:p>/<w:r>/<w:sectPr> and header/footer.
+- Enhanced RTF (/tmp/val_welcome.rtf 1,773 B; /tmp/val_fonts.rtf 1,970 B):
+    {\rtf1, {\fonttbl, {\colortbl, \paperw/\paperh, balanced braces.
 
 Visual Layout Inspection
 ------------------------
-Host 800x600 PPMs converted to PNG and visually inspected for BOTH Welcome.fw and FontShowcase.fw:
-- Welcome.fw (120 unique colors): smooth AA Liberation Sans bold blue headline,
-  Loma OTF bold italic subhead, SoftTimes Intellifont body wrapped cleanly beside
-  embedded Sailboat IFF ILBM, crisp header/footer, zero overlap or clipping.
-  Command strip accurately displays "Headline | Liberatio | 22 | B".
-- FontShowcase.fw (206 unique colors): side-by-side TTF, OTF CFF, Intellifont
-  (incl. single-line "Kerning: AVATAR WAVE To Tr Ta We Yo"), and Topaz 8x8 bitmap
-  sections separated by centered divider rules with zero collisions.
+Host 800x600 PPMs converted to PNG and visually inspected:
+- Welcome.fw @ Fit-Width (114% FW, 1,660 unique colors): crisp AA text, smooth
+  bilinear-scaled Sailboat IFF ILBM, proportional H/V scrollbars, clean status
+  bar controls (W:122, [-], 114%, [+], FW).
+- FontShowcase.fw @ 150% / 96 DPI (103 unique colors): razor-sharp TTF/OTF CFF
+  typography, visible 96dpi status badge, unclipped toolbar & status widgets.
+- Welcome.fw @ Fit-Page (57% FP, 849 unique colors): full page centered cleanly
+  on grey pasteboard; bottom-left "Main (Body)" section tab widened to 104 px
+  and verified zero clipping.
 
 Native m68k Execution (vamos -C 68040 -m 8192 -s 256)
 -----------------------------------------------------
-- --list-fonts -> PASS (all 8 fonts loaded natively on m68k):
-    [ 0] BMP  SoftSerif                upem=1000 glyphs=0
-    [ 1] BMP  SoftSans                 upem=1000 glyphs=0
-    [ 2] BMP  Topaz                    upem=1000 glyphs=0
-    [ 3] BMP  Courier                  upem=1000 glyphs=0
-    [ 4] IF   SoftTimes                upem=1000 glyphs=95  support/Fonts/SoftTimes.type
-    [ 5] TTF  Liberation Sans          upem=2048 glyphs=2620  support/Fonts/LiberationSans.ttf
-    [ 6] OTF  Loma                     upem=2048 glyphs=368  support/Fonts/Loma.otf
-    [ 7] TTF  Liberation Serif         upem=2048 glyphs=2602  support/Fonts/LiberationSerif.ttf
-- --stats support/Documents/Welcome.fw -> PASS:
-    Pages: 1, Paragraphs: 10, Lines: 24, Words: 122, Chars (spaces): 836,
-    Chars (no spaces): 714, Graphics: 2
-- --stats support/Documents/FontShowcase.fw -> PASS:
-    Pages: 1, Paragraphs: 20, Lines: 24, Words: 108, Chars (spaces): 759,
-    Chars (no spaces): 647, Graphics: 4
-- --width 800 --height 600 --dump m68k_font_preview.ppm support/Documents/FontShowcase.fw -> PASS:
-    P6 800x600 PPM (1,440,015 bytes, 206 unique colors — exact match to host!)
-- --export-rtf m68k_fonts.rtf support/Documents/FontShowcase.fw -> PASS:
-    1,442 bytes, dynamic {\fonttbl} contains SoftTimes, Loma, Liberation Sans, Liberation Serif
-- --export-ps m68k_fonts.ps support/Documents/FontShowcase.fw -> PASS:
-    3,174 bytes, valid %!PS-Adobe-2.0 output
+- --zoom fit-width --width 800 --height 600 --dump m68k_fitw.ppm Welcome.fw -> PASS
+    (800x600, 1,659 colors; pixel diff vs host limited solely to y=548..559 live
+     DateStamp/Time footer string — all other pixels bit-for-bit identical!)
+- --dpi 96 --zoom 125 --width 800 --height 600 --dump m68k_96dpi.ppm FontShowcase.fw -> PASS
+    (800x600, 121 colors)
+- --export-pdf m68k_welcome.pdf --export-docx m68k_welcome.docx --save-rtf m68k_welcome.rtf Welcome.fw -> PASS
+    PDF OK: 72,028 B (18 objs, 1 image, valid xref/stream lengths)
+    DOCX OK: 10,437 B (9 parts, valid ZIP/XML/OOXML)
+    RTF OK: 1,774 B (balanced braces, fonttbl/colortbl/paperw)
+- --export-pdf m68k_fonts.pdf --export-docx m68k_fonts.docx FontShowcase.fw -> PASS
+    PDF OK: 4,701 B (17 objs, 0 images)
+    DOCX OK: 11,988 B (9 parts, valid ZIP/XML/OOXML)
 
 Known Verification Limits and Boundaries
 ----------------------------------------

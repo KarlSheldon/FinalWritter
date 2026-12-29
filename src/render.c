@@ -778,11 +778,13 @@ static void render_rulers(FwApp *app, int rx, int ry, int rw, int vy, int vh)
     int32_t pw_dp = s->landscape ? s->page_h : s->page_w;
     int32_t ph_dp = s->landscape ? s->page_w : s->page_h;
     int32_t body_x_dp = s->margin_left;
-    int px_per_in = (72 * app->zoom_pct) / 100;
+    int px_per_in_x = fw_dp_to_px_x(app, 720);
+    int px_per_in_y = fw_dp_to_px_y(app, 720);
     int in_idx, i;
     char num[8];
 
-    if (px_per_in < 16) px_per_in = 16;
+    if (px_per_in_x < 16) px_per_in_x = 16;
+    if (px_per_in_y < 16) px_per_in_y = 16;
 
     /* Horizontal ruler */
     app->ruler_x0 = rx;
@@ -791,23 +793,23 @@ static void render_rulers(FwApp *app, int rx, int ry, int rw, int vy, int vh)
     draw_bevel(app, rx, ry, rw, 20, 1, COL_RULER_BG);
     set_clip(app, rx + 1, ry + 1, rx + rw - 1, ry + 19);
     for (in_idx = 0; in_idx <= (pw_dp / 720) + 1; in_idx++) {
-        int ix = app->page_scr_x + (in_idx * 72 * app->zoom_pct) / 100;
+        int ix = app->page_scr_x + fw_dp_to_px_x(app, in_idx * 720);
         int q;
         fill_rect(app, ix, ry + 10, 1, 9, COL_BLACK);
         snprintf(num, sizeof(num), "%d", in_idx);
         draw_text_ui(app, ix + 2, ry + 3, num, COL_BLACK, 2);
         for (q = 1; q < 8; q++) {
-            int qx = ix + (q * px_per_in) / 8;
+            int qx = ix + (q * px_per_in_x) / 8;
             int th = (q == 4) ? 7 : ((q & 1) ? 3 : 5);
             fill_rect(app, qx, ry + 19 - th, 1, th, COL_SHADOW);
         }
     }
     /* Margin & Indent markers relative to page left margin */
     {
-        int lm_x = app->page_scr_x + ((body_x_dp + cp->fmt.left_margin) * app->zoom_pct) / 1000;
-        int fi_x = app->page_scr_x + ((body_x_dp + cp->fmt.left_margin + cp->fmt.first_indent) * app->zoom_pct) / 1000;
-        int rm_x = app->page_scr_x + ((body_x_dp + cp->fmt.right_margin) * app->zoom_pct) / 1000;
-        int hz_x = rm_x - (cp->fmt.hot_zone * app->zoom_pct) / 1000;
+        int lm_x = app->page_scr_x + fw_dp_to_px_x(app, body_x_dp + cp->fmt.left_margin);
+        int fi_x = app->page_scr_x + fw_dp_to_px_x(app, body_x_dp + cp->fmt.left_margin + cp->fmt.first_indent);
+        int rm_x = app->page_scr_x + fw_dp_to_px_x(app, body_x_dp + cp->fmt.right_margin);
+        int hz_x = rm_x - fw_dp_to_px_x(app, cp->fmt.hot_zone);
         /* Hot zone shade */
         fill_rect(app, hz_x, ry + 16, rm_x - hz_x, 3, COL_GUIDE);
         draw_marker_tri(app, lm_x, ry + 14, 0, COL_BLUE);
@@ -815,7 +817,7 @@ static void render_rulers(FwApp *app, int rx, int ry, int rw, int vy, int vh)
         draw_marker_tri(app, rm_x, ry + 14, 0, COL_BLUE);
         /* Tab stops */
         for (i = 0; i < cp->fmt.tab_count; i++) {
-            int tx = app->page_scr_x + ((body_x_dp + cp->fmt.tabs[i].pos_dp) * app->zoom_pct) / 1000;
+            int tx = app->page_scr_x + fw_dp_to_px_x(app, body_x_dp + cp->fmt.tabs[i].pos_dp);
             const char *tc = (cp->fmt.tabs[i].align == FW_TAB_RIGHT) ? "r" :
                              (cp->fmt.tabs[i].align == FW_TAB_CENTER) ? "c" :
                              (cp->fmt.tabs[i].align == FW_TAB_DECIMAL) ? "d" : "l";
@@ -834,13 +836,13 @@ static void render_rulers(FwApp *app, int rx, int ry, int rw, int vy, int vh)
         draw_bevel(app, vx, vy, 20, vh, 1, COL_RULER_BG);
         set_clip(app, vx + 1, vy + 1, vx + 19, vy + vh - 1);
         for (in_idx = 0; in_idx <= (ph_dp / 720) + 1; in_idx++) {
-            int iy = app->page_scr_y + (in_idx * 72 * app->zoom_pct) / 100;
+            int iy = app->page_scr_y + fw_dp_to_px_y(app, in_idx * 720);
             int q;
             fill_rect(app, vx + 10, iy, 9, 1, COL_BLACK);
             snprintf(num, sizeof(num), "%d", in_idx);
             draw_text_ui(app, vx + 2, iy + 2, num, COL_BLACK, 2);
             for (q = 1; q < 4; q++) {
-                int qy = iy + (q * px_per_in) / 4;
+                int qy = iy + (q * px_per_in_y) / 4;
                 fill_rect(app, vx + 14, qy, 5, 1, COL_SHADOW);
             }
         }
@@ -848,16 +850,55 @@ static void render_rulers(FwApp *app, int rx, int ry, int rw, int vy, int vh)
     }
 }
 
+/* Pure integer 8-bit bilinear sampler (zero FPU) for smooth scaled ILBM clip art */
+static uint32_t sample_ilbm_bilinear(const uint32_t *argb, int img_w, int img_h,
+                                     int sx0, int sy0, int sw, int sh,
+                                     int xx, int yy, int gw, int gh)
+{
+    int64_t u_fx = (gw > 1) ? (((int64_t)xx * (sw - 1) * 256) / (gw - 1)) : 0;
+    int64_t v_fx = (gh > 1) ? (((int64_t)yy * (sh - 1) * 256) / (gh - 1)) : 0;
+    int ix = sx0 + (int)(u_fx >> 8);
+    int iy = sy0 + (int)(v_fx >> 8);
+    int fx = (int)(u_fx & 255);
+    int fy = (int)(v_fx & 255);
+    int ix1 = (ix + 1 < sx0 + sw && ix + 1 < img_w) ? ix + 1 : ix;
+    int iy1 = (iy + 1 < sy0 + sh && iy + 1 < img_h) ? iy + 1 : iy;
+    uint32_t c00, c10, c01, c11;
+    int w00, w10, w01, w11;
+    uint32_t r, g, b;
+    if (ix < 0) ix = 0;
+    if (iy < 0) iy = 0;
+    if (ix >= img_w) ix = img_w - 1;
+    if (iy >= img_h) iy = img_h - 1;
+    if (ix1 >= img_w) ix1 = img_w - 1;
+    if (iy1 >= img_h) iy1 = img_h - 1;
+    c00 = argb[(size_t)iy  * (size_t)img_w + (size_t)ix];
+    c10 = argb[(size_t)iy  * (size_t)img_w + (size_t)ix1];
+    c01 = argb[(size_t)iy1 * (size_t)img_w + (size_t)ix];
+    c11 = argb[(size_t)iy1 * (size_t)img_w + (size_t)ix1];
+    w00 = (256 - fx) * (256 - fy);
+    w10 = fx * (256 - fy);
+    w01 = (256 - fx) * fy;
+    w11 = fx * fy;
+    r = (uint32_t)((((c00 >> 16) & 0xFFU) * w00 + ((c10 >> 16) & 0xFFU) * w10 +
+                    ((c01 >> 16) & 0xFFU) * w01 + ((c11 >> 16) & 0xFFU) * w11 + 32768) >> 16);
+    g = (uint32_t)((((c00 >> 8)  & 0xFFU) * w00 + ((c10 >> 8)  & 0xFFU) * w10 +
+                    ((c01 >> 8)  & 0xFFU) * w01 + ((c11 >> 8)  & 0xFFU) * w11 + 32768) >> 16);
+    b = (uint32_t)(((c00 & 0xFFU) * w00 + (c10 & 0xFFU) * w10 +
+                    (c01 & 0xFFU) * w01 + (c11 & 0xFFU) * w11 + 32768) >> 16);
+    return 0xFF000000U | (r << 16) | (g << 8) | b;
+}
+
 static void render_graphic(FwApp *app, const FwGraphic *g, int px, int py)
 {
-    int z = app->zoom_pct;
-    int gx = px + (g->x * z) / 1000;
-    int gy = py + (g->y * z) / 1000;
-    int gw = (g->w * z) / 1000;
-    int gh = (g->h * z) / 1000;
+    int gx = px + fw_dp_to_px_x(app, g->x);
+    int gy = py + fw_dp_to_px_y(app, g->y);
+    int gw = fw_dp_to_px_x(app, g->w);
+    int gh = fw_dp_to_px_y(app, g->h);
     uint32_t scol = fw_color_argb(g->stroke_color);
     uint32_t fcol = fw_color_argb(g->fill_color);
-    int lw = g->line_width ? g->line_width : 1;
+    int lw = g->line_width ? ((g->line_width * app->zoom_pct + 50) / 100) : 1;
+    if (lw < 1) lw = 1;
 
     switch (g->type) {
         case FW_GFX_LINE:
@@ -883,15 +924,25 @@ static void render_graphic(FwApp *app, const FwGraphic *g, int px, int py)
                 int sw = g->img_w - g->crop_l - g->crop_r;
                 int sh = g->img_h - g->crop_t - g->crop_b;
                 int yy, xx;
-                if (sw < 1) sw = g->img_w;
-                if (sh < 1) sh = g->img_h;
+                int use_bilinear;
+                if (sw < 1) { sx0 = 0; sw = g->img_w; }
+                if (sh < 1) { sy0 = 0; sh = g->img_h; }
+                use_bilinear = (gw != sw || gh != sh);
                 for (yy = 0; yy < gh; yy++) {
-                    int sy = sy0 + (yy * sh) / gh;
-                    if (sy < 0 || sy >= g->img_h) continue;
+                    int dy = gy + yy;
+                    if (dy < g_clip.y0 || dy >= g_clip.y1) continue;
                     for (xx = 0; xx < gw; xx++) {
-                        int sx = sx0 + (xx * sw) / gw;
-                        if (sx < 0 || sx >= g->img_w) continue;
-                        put_px(app, gx + xx, gy + yy, g->argb[sy * g->img_w + sx]);
+                        int dx = gx + xx;
+                        if (dx < g_clip.x0 || dx >= g_clip.x1) continue;
+                        if (use_bilinear) {
+                            put_px(app, dx, dy, sample_ilbm_bilinear(g->argb, g->img_w, g->img_h,
+                                                                     sx0, sy0, sw, sh, xx, yy, gw, gh));
+                        } else {
+                            int sy = sy0 + yy, sx = sx0 + xx;
+                            if (sy >= 0 && sy < g->img_h && sx >= 0 && sx < g->img_w) {
+                                put_px(app, dx, dy, g->argb[sy * g->img_w + sx]);
+                            }
+                        }
                     }
                 }
             } else {
@@ -910,7 +961,11 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
     const FwLayout *lay = &app->layout;
     int sel_p0 = 0, sel_c0 = 0, sel_p1 = 0, sel_c1 = 0;
     int has_sel = (sec_idx == doc->active_sec) && fw_doc_get_sel(doc, &sel_p0, &sel_c0, &sel_p1, &sel_c1);
-    int i, z = app->zoom_pct;
+    int dpi_x = fw_eff_dpi_x(app);
+    int dpi_y = fw_eff_dpi_y(app);
+    int eff_zoom_y = (app->zoom_pct * dpi_y) / 72;
+    int i;
+    if (eff_zoom_y < 12) eff_zoom_y = 12;
 
     for (i = 0; i < lay->line_count; i++) {
         const FwLayoutLine *ln = &lay->lines[i];
@@ -927,8 +982,8 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
         else if (par->fmt.align == FW_ALIGN_RIGHT && ln->width_dp > line_tw) align_dx = ln->width_dp - line_tw;
 
         base_dp = ln->x_dp + align_dx;
-        sy = page_y + ((ln->y_dp + ln->ascent_dp) * z) / 1000;
-        sx = page_x + (base_dp * z) / 1000;
+        sy = page_y + fw_dp_to_px_y(app, ln->y_dp + ln->ascent_dp);
+        sx = page_x + fw_dp_to_px_x(app, base_dp);
 
         /* Draw characters with selection highlight */
         c = ln->start_col;
@@ -936,7 +991,15 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
             char prev_ch = 0;
             while (c < ln->end_col) {
                 const FwTextAttr *a = &doc->attrs.items[par->attr_ids[c]];
+                FwTextAttr adj = *a;
                 int in_sel = 0;
+                if (dpi_x != dpi_y) {
+                    int wp = adj.width_pct ? (int)adj.width_pct : 100;
+                    wp = (wp * dpi_x) / dpi_y;
+                    if (wp < 50) wp = 50;
+                    if (wp > 200) wp = 200;
+                    adj.width_pct = (uint8_t)wp;
+                }
                 if (has_sel) {
                     if (ln->para_idx > sel_p0 && ln->para_idx < sel_p1) in_sel = 1;
                     else if (ln->para_idx == sel_p0 && ln->para_idx == sel_p1) in_sel = (c >= sel_c0 && c < sel_c1);
@@ -952,14 +1015,14 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
                     fw_doc_expand_text(doc, pg + doc->setup.first_page_num, par->text + c, j - c, exp, sizeof(exp));
                     for (ep = exp; *ep; ep++) {
                         int32_t kdp = prev_ch ? fw_fonts_kern_dp(a, prev_ch, *ep) : 0;
-                        sx += (kdp * z) / 1000;
-                        draw_styled_char(app, sx, sy, *ep, a, z);
-                        sx += (fw_measure_char_dp(a, *ep) * z) / 1000;
+                        sx += fw_dp_to_px_x(app, kdp);
+                        draw_styled_char(app, sx, sy, *ep, &adj, eff_zoom_y);
+                        sx += fw_dp_to_px_x(app, fw_measure_char_dp(a, *ep));
                         prev_ch = *ep;
                     }
                     c = j;
                 } else if (par->text[c] == '\t') {
-                    int step = (36 * z) / 100;
+                    int step = fw_dp_to_px_x(app, 360);
                     sx = ((sx - page_x) / (step > 4 ? step : 4) + 1) * (step > 4 ? step : 4) + page_x;
                     prev_ch = 0;
                     c++;
@@ -972,14 +1035,14 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
                     if (par->text[c] == ' ' && ln->space_count > 0 && ln->extra_space_dp > 0) {
                         adv_dp += ln->extra_space_dp / ln->space_count;
                     }
-                    sx += (kdp * z) / 1000;
-                    adv_px = (adv_dp * z) / 1000;
-                    if (adv_px < 2) adv_px = 2;
+                    sx += fw_dp_to_px_x(app, kdp);
+                    adv_px = fw_dp_to_px_x(app, adv_dp);
+                    if (adv_px < 1) adv_px = 1;
                     if (in_sel) {
-                        int lh_px = (ln->height_dp * z) / 1000;
-                        fill_rect(app, sx, page_y + (ln->y_dp * z) / 1000, adv_px, lh_px, COL_BLUE_LT);
+                        int lh_px = fw_dp_to_px_y(app, ln->height_dp);
+                        fill_rect(app, sx, page_y + fw_dp_to_px_y(app, ln->y_dp), adv_px, lh_px, COL_BLUE_LT);
                     }
-                    next_px = draw_styled_char(app, sx, sy, par->text[c], a, z);
+                    next_px = draw_styled_char(app, sx, sy, par->text[c], &adj, eff_zoom_y);
                     (void)next_px;
                     sx += adv_px;
                     prev_ch = par->text[c];
@@ -1032,10 +1095,42 @@ static void render_status_bar(FwApp *app, int y)
     draw_bevel(app, x, y + 3, 20, 16, 0, COL_CHROME); draw_text_ui(app, x + 3, y + 7, ">|", COL_BLACK, 2);
     add_hit(app, x, y + 3, 20, 16, 3, 4); x += 24;
 
-    snprintf(buf, sizeof(buf), "W:%d %d%%", st.words, app->zoom_pct);
-    draw_bevel(app, x, y + 3, 82, 16, 1, COL_CHROME);
-    draw_text_ui(app, x + 4, y + 7, buf, COL_BLACK, 11);
-    x += 86;
+    snprintf(buf, sizeof(buf), "W:%d", st.words);
+    draw_bevel(app, x, y + 3, 46, 16, 1, COL_CHROME);
+    draw_text_ui(app, x + 4, y + 7, buf, COL_BLACK, 6);
+    x += 49;
+
+    /* Interactive Zoom & Fit controls */
+    draw_bevel(app, x, y + 3, 14, 16, 0, COL_CHROME); draw_text_ui(app, x + 4, y + 7, "-", COL_BLACK, 1);
+    add_hit(app, x, y + 3, 14, 16, 1, FW_CMD_ZOOM_OUT); x += 15;
+
+    snprintf(buf, sizeof(buf), "%d%%", app->zoom_pct);
+    draw_bevel(app, x, y + 3, 38, 16, 1, COL_WHITE);
+    draw_text_ui(app, x + 3, y + 7, buf, COL_BLACK, 5);
+    add_hit(app, x, y + 3, 38, 16, 3, 5); x += 39;
+
+    draw_bevel(app, x, y + 3, 14, 16, 0, COL_CHROME); draw_text_ui(app, x + 4, y + 7, "+", COL_BLACK, 1);
+    add_hit(app, x, y + 3, 14, 16, 1, FW_CMD_ZOOM_IN); x += 15;
+
+    {
+        const char *flbl = (app->fit_mode == FW_FIT_WIDTH) ? "FW" :
+                           (app->fit_mode == FW_FIT_PAGE) ? "FP" : "Fit";
+        int fact = (app->fit_mode != FW_FIT_NONE);
+        draw_bevel(app, x, y + 3, 28, 16, fact, fact ? COL_BLUE : COL_CHROME);
+        draw_text_ui(app, x + 4, y + 7, flbl, fact ? COL_WHITE : COL_BLACK, 3);
+        add_hit(app, x, y + 3, 28, 16, 3, 6); x += 31;
+    }
+
+    if (fw_eff_dpi_x(app) != 72 || fw_eff_dpi_y(app) != 72) {
+        if (fw_eff_dpi_x(app) != fw_eff_dpi_y(app)) {
+            snprintf(buf, sizeof(buf), "%dx%d", fw_eff_dpi_x(app), fw_eff_dpi_y(app));
+        } else {
+            snprintf(buf, sizeof(buf), "%ddpi", fw_eff_dpi_x(app));
+        }
+        draw_bevel(app, x, y + 3, 42, 16, 1, COL_CHROME);
+        draw_text_ui(app, x + 3, y + 7, buf, COL_BLACK, 5);
+        add_hit(app, x, y + 3, 42, 16, 1, FW_CMD_DPI_CYCLE); x += 45;
+    }
 
     if (x + 40 < app->win_w) {
         draw_bevel(app, x, y + 3, app->win_w - x - 4, 16, 1, COL_CHROME);
@@ -1054,28 +1149,31 @@ static void render_dialog(FwApp *app)
     dy = (app->win_h - dh) / 2;
 
     switch (app->dlg_id) {
-        case FW_DLG_FILE_OPEN:    title = "Open Document"; break;
-        case FW_DLG_FILE_SAVE:    title = "Save Document As"; break;
-        case FW_DLG_FILE_ILBM:    title = "Insert IFF ILBM Graphic"; break;
-        case FW_DLG_FILE_MERGE:   title = "Print Merge (CSV Data)"; break;
-        case FW_DLG_FILE_AREXX:   title = "Run ARexx Script"; break;
-        case FW_DLG_PAGE_SETUP:   title = "Page Setup"; break;
-        case FW_DLG_TYPE_SPECS:   title = "Type Specs"; break;
-        case FW_DLG_PARAGRAPH:    title = "Paragraph & Tabs"; break;
-        case FW_DLG_FIND:         title = "Find & Replace"; break;
-        case FW_DLG_SPELLER:      title = "Speller"; break;
-        case FW_DLG_THESAURUS:    title = "Thesaurus"; break;
-        case FW_DLG_STATS:        title = "Document Statistics"; break;
-        case FW_DLG_PRINT:        title = "Print / Export Document"; break;
-        case FW_DLG_STYLES:       title = "Styles Manager"; break;
-        case FW_DLG_PREFS:        title = "Preferences"; break;
-        case FW_DLG_ABOUT:        title = "About FinalWritter"; break;
-        case FW_DLG_HELP:         title = "Quick Reference (F1)"; break;
-        case FW_DLG_GOTO:         title = "Go To Page"; break;
-        case FW_DLG_MERGE_FIELD:  title = "Insert Merge Field"; break;
-        case FW_DLG_GFX_SETTINGS: title = "Graphic Settings"; break;
-        case FW_DLG_FILE_FONT:    title = "Open Font (TTF/OTF/Intellifont)"; break;
-        case FW_DLG_FONT_PICKER:  title = "Select Document Font"; break;
+        case FW_DLG_FILE_OPEN:       title = "Open Document"; break;
+        case FW_DLG_FILE_SAVE:       title = "Save Document As"; break;
+        case FW_DLG_FILE_SAVE_DOCX:  title = "Save As Microsoft Word (.docx)"; break;
+        case FW_DLG_FILE_SAVE_RTF:   title = "Save As Rich Text (.rtf)"; break;
+        case FW_DLG_FILE_EXPORT_PDF: title = "Export PDF Document (.pdf)"; break;
+        case FW_DLG_FILE_ILBM:       title = "Insert IFF ILBM Graphic"; break;
+        case FW_DLG_FILE_MERGE:      title = "Print Merge (CSV Data)"; break;
+        case FW_DLG_FILE_AREXX:      title = "Run ARexx Script"; break;
+        case FW_DLG_PAGE_SETUP:      title = "Page Setup"; break;
+        case FW_DLG_TYPE_SPECS:      title = "Type Specs"; break;
+        case FW_DLG_PARAGRAPH:       title = "Paragraph & Tabs"; break;
+        case FW_DLG_FIND:            title = "Find & Replace"; break;
+        case FW_DLG_SPELLER:         title = "Speller"; break;
+        case FW_DLG_THESAURUS:       title = "Thesaurus"; break;
+        case FW_DLG_STATS:           title = "Document Statistics"; break;
+        case FW_DLG_PRINT:           title = "Print / Export Document"; break;
+        case FW_DLG_STYLES:          title = "Styles Manager"; break;
+        case FW_DLG_PREFS:           title = "Preferences"; break;
+        case FW_DLG_ABOUT:           title = "About FinalWritter"; break;
+        case FW_DLG_HELP:            title = "Quick Reference (F1)"; break;
+        case FW_DLG_GOTO:            title = "Go To Page"; break;
+        case FW_DLG_MERGE_FIELD:     title = "Insert Merge Field"; break;
+        case FW_DLG_GFX_SETTINGS:    title = "Graphic Settings"; break;
+        case FW_DLG_FILE_FONT:       title = "Open Font (TTF/OTF/Intellifont)"; break;
+        case FW_DLG_FONT_PICKER:     title = "Select Document Font"; break;
         default: break;
     }
 
@@ -1090,6 +1188,8 @@ static void render_dialog(FwApp *app)
     add_hit(app, dx + dw - 20, dy + 4, 16, 16, 4, 99);
 
     if (app->dlg_id == FW_DLG_FILE_OPEN || app->dlg_id == FW_DLG_FILE_SAVE ||
+        app->dlg_id == FW_DLG_FILE_SAVE_DOCX || app->dlg_id == FW_DLG_FILE_SAVE_RTF ||
+        app->dlg_id == FW_DLG_FILE_EXPORT_PDF ||
         app->dlg_id == FW_DLG_FILE_ILBM || app->dlg_id == FW_DLG_FILE_MERGE ||
         app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_FONT) {
         draw_text_ui(app, dx + 12, dy + 30, "Dir:", COL_BLACK, 4);
@@ -1269,6 +1369,41 @@ static void render_dialog(FwApp *app)
     }
 }
 
+void fw_app_apply_fit_zoom(FwApp *app)
+{
+    const FwPageSetup *s;
+    int32_t pw_dp, ph_dp;
+    int top_tb_h, left_tb_w, ruler_h, vruler_w;
+    int avail_w, avail_h;
+    int dpi_x, dpi_y;
+    int zw, zh, target;
+
+    if (!app || app->fit_mode == FW_FIT_NONE) return;
+    s = &app->doc.setup;
+    pw_dp = s->landscape ? s->page_h : s->page_w;
+    ph_dp = s->landscape ? s->page_w : s->page_h;
+    if (pw_dp < 720) pw_dp = 6120;
+    if (ph_dp < 720) ph_dp = 7920;
+
+    top_tb_h = app->native_toolbar_active ? 0 : 28;
+    left_tb_w = app->native_toolbar_active ? 0 : 30;
+    ruler_h = app->prefs.ruler_mode > 0 ? 20 : 0;
+    vruler_w = app->prefs.ruler_mode == 2 ? 20 : 0;
+    avail_w = app->win_w - (left_tb_w + vruler_w) - 14 - 36;
+    avail_h = app->win_h - (top_tb_h + 26 + ruler_h) - 22 - 12 - 36;
+    if (avail_w < 64) avail_w = 64;
+    if (avail_h < 64) avail_h = 64;
+
+    dpi_x = fw_eff_dpi_x(app);
+    dpi_y = fw_eff_dpi_y(app);
+    zw = (int)(((int64_t)avail_w * 72000) / ((int64_t)pw_dp * dpi_x));
+    zh = (int)(((int64_t)avail_h * 72000) / ((int64_t)ph_dp * dpi_y));
+    target = (app->fit_mode == FW_FIT_WIDTH) ? zw : (zw < zh ? zw : zh);
+    if (target < 25) target = 25;
+    if (target > 400) target = 400;
+    app->zoom_pct = target;
+}
+
 void fw_render(FwApp *app)
 {
     int top_tb_h = app->native_toolbar_active ? 0 : 28;
@@ -1287,6 +1422,7 @@ void fw_render(FwApp *app)
     int32_t pw_dp = s->landscape ? s->page_h : s->page_w;
     int32_t ph_dp = s->landscape ? s->page_w : s->page_h;
     int page_w_px, page_h_px, px, py, i;
+    int max_sx, max_sy;
     char ptab[16];
 
     if (!app->fb || app->fb_cap < (size_t)app->win_w * (size_t)app->win_h) {
@@ -1310,12 +1446,25 @@ void fw_render(FwApp *app)
     app->canvas_w = canvas_w;
     app->canvas_h = canvas_h;
 
-    page_w_px = (pw_dp * app->zoom_pct) / 1000;
-    page_h_px = (ph_dp * app->zoom_pct) / 1000;
+    if (app->fit_mode != FW_FIT_NONE) fw_app_apply_fit_zoom(app);
+    if (app->zoom_pct < 25) app->zoom_pct = 25;
+    if (app->zoom_pct > 400) app->zoom_pct = 400;
+
+    page_w_px = fw_dp_to_px_x(app, pw_dp);
+    page_h_px = fw_dp_to_px_y(app, ph_dp);
     app->content_total_w = page_w_px + 48;
     app->content_total_h = page_h_px + 48;
+    max_sx = app->content_total_w - canvas_w;
+    max_sy = app->content_total_h - canvas_h;
+    if (max_sx < 0) max_sx = 0;
+    if (max_sy < 0) max_sy = 0;
+    if (app->scroll_x < 0) app->scroll_x = 0;
+    if (app->scroll_x > max_sx) app->scroll_x = max_sx;
+    if (app->scroll_y < 0) app->scroll_y = 0;
+    if (app->scroll_y > max_sy) app->scroll_y = max_sy;
+
     px = canvas_x + (page_w_px + 24 < canvas_w ? (canvas_w - page_w_px) / 2 : 18) - app->scroll_x;
-    py = canvas_y + 20 - app->scroll_y;
+    py = canvas_y + (page_h_px + 36 < canvas_h ? (canvas_h - page_h_px) / 2 : 20) - app->scroll_y;
     app->page_scr_x = px;
     app->page_scr_y = py;
     app->page_scr_w = page_w_px;
@@ -1339,18 +1488,18 @@ void fw_render(FwApp *app)
 
     /* Optional margin & column guides */
     if (app->prefs.show_guides) {
-        int gx = px + (s->margin_left * app->zoom_pct) / 1000;
-        int gy = py + ((s->margin_top + s->header_h) * app->zoom_pct) / 1000;
-        int gw = ((pw_dp - s->margin_left - s->margin_right) * app->zoom_pct) / 1000;
-        int gh = ((ph_dp - s->margin_top - s->margin_bottom - s->header_h - s->footer_h) * app->zoom_pct) / 1000;
+        int gx = px + fw_dp_to_px_x(app, s->margin_left);
+        int gy = py + fw_dp_to_px_y(app, s->margin_top + s->header_h);
+        int gw = fw_dp_to_px_x(app, pw_dp - s->margin_left - s->margin_right);
+        int gh = fw_dp_to_px_y(app, ph_dp - s->margin_top - s->margin_bottom - s->header_h - s->footer_h);
         stroke_rect(app, gx, gy, gw, gh, COL_GUIDE);
         if (s->columns > 1) {
             int cw = ((pw_dp - s->margin_left - s->margin_right) - s->col_gap * (s->columns - 1)) / s->columns;
             int col;
             for (col = 1; col < s->columns; col++) {
-                int cx = px + ((s->margin_left + col * cw + (col - 1) * s->col_gap) * app->zoom_pct) / 1000;
+                int cx = px + fw_dp_to_px_x(app, s->margin_left + col * cw + (col - 1) * s->col_gap);
                 fill_rect(app, cx, gy, 1, gh, COL_GUIDE);
-                cx = px + ((s->margin_left + col * (cw + s->col_gap)) * app->zoom_pct) / 1000;
+                cx = px + fw_dp_to_px_x(app, s->margin_left + col * (cw + s->col_gap));
                 fill_rect(app, cx, gy, 1, gh, COL_GUIDE);
             }
         }
@@ -1375,10 +1524,10 @@ void fw_render(FwApp *app)
         if (show) {
             render_graphic(app, g, px, py);
             if (i == app->doc.selected_gfx) {
-                int gx = px + (g->x * app->zoom_pct) / 1000;
-                int gy = py + (g->y * app->zoom_pct) / 1000;
-                int gw = (g->w * app->zoom_pct) / 1000;
-                int gh = (g->h * app->zoom_pct) / 1000;
+                int gx = px + fw_dp_to_px_x(app, g->x);
+                int gy = py + fw_dp_to_px_y(app, g->y);
+                int gw = fw_dp_to_px_x(app, g->w);
+                int gh = fw_dp_to_px_y(app, g->h);
                 stroke_rect(app, gx - 2, gy - 2, gw + 4, gh + 4, COL_BLUE);
                 fill_rect(app, gx - 3, gy - 3, 5, 5, COL_BLUE);
                 fill_rect(app, gx + gw - 2, gy - 3, 5, 5, COL_BLUE);
@@ -1416,9 +1565,9 @@ void fw_render(FwApp *app)
                                    app->doc.cur_para, app->doc.cur_col,
                                    &pg, &cx_dp, &cy_dp, &ch_dp, &ln_no)) {
             if (app->doc.active_sec != FW_SEC_BODY || pg == app->cur_page) {
-                int cx = px + (cx_dp * app->zoom_pct) / 1000;
-                int cy = py + (cy_dp * app->zoom_pct) / 1000;
-                int ch = (ch_dp * app->zoom_pct) / 1000;
+                int cx = px + fw_dp_to_px_x(app, cx_dp);
+                int cy = py + fw_dp_to_px_y(app, cy_dp);
+                int ch = fw_dp_to_px_y(app, ch_dp);
                 fill_rect(app, cx, cy, 2, ch > 8 ? ch : 12, COL_BLACK);
             }
         }
@@ -1426,8 +1575,8 @@ void fw_render(FwApp *app)
 
     /* Section tab at bottom-left of page */
     set_clip(app, canvas_x, canvas_y, canvas_x + canvas_w, canvas_y + canvas_h);
-    draw_bevel(app, px, py + page_h_px - 1, 74, 15, 0, COL_CHROME);
-    draw_text_ui(app, px + 6, py + page_h_px + 3, fw_section_name(app->doc.active_sec), COL_BLACK, 9);
+    draw_bevel(app, px, py + page_h_px - 1, 104, 15, 0, COL_CHROME);
+    draw_text_ui(app, px + 6, py + page_h_px + 3, fw_section_name(app->doc.active_sec), COL_BLACK, 12);
 
     /* Chrome strips (always cleanly drawn over pasteboard edges) */
     set_clip(app, 0, 0, app->win_w, app->win_h);
@@ -1445,13 +1594,17 @@ void fw_render(FwApp *app)
     {
         int vsx = canvas_x + canvas_w;
         int track_h = canvas_h - 24;
-        int max_sy = app->content_total_h - canvas_h;
+        int v_den = max_sy > 0 ? max_sy : 1;
         int thumb_h, thumb_y;
-        if (max_sy < 1) max_sy = 1;
+        int htrack_w = canvas_w - 24;
+        int h_den = max_sx > 0 ? max_sx : 1;
+        int thumb_w, thumb_x;
+
+        if (track_h < 18) track_h = 18;
         thumb_h = (track_h * canvas_h) / (app->content_total_h > 1 ? app->content_total_h : 1);
         if (thumb_h < 18) thumb_h = 18;
         if (thumb_h > track_h) thumb_h = track_h;
-        thumb_y = canvas_y + (app->scroll_y * (track_h - thumb_h)) / max_sy;
+        thumb_y = canvas_y + (max_sy > 0 ? ((app->scroll_y * (track_h - thumb_h)) / v_den) : 0);
         draw_bevel(app, vsx, canvas_y, sb_w, canvas_h, 1, COL_CHROME_DK);
         draw_bevel(app, vsx + 1, thumb_y, sb_w - 2, thumb_h, 0, COL_CHROME);
         add_hit(app, vsx, canvas_y, sb_w, track_h, 5, 1);
@@ -1462,9 +1615,21 @@ void fw_render(FwApp *app)
         draw_text_ui(app, vsx + 4, canvas_y + canvas_h - 10, "v", COL_BLACK, 1);
         add_hit(app, vsx, canvas_y + canvas_h - 12, sb_w, 12, 5, 3);
 
-        /* Horizontal scrollbar */
+        /* Proportional Horizontal scrollbar with < / > buttons */
+        if (htrack_w < 18) htrack_w = 18;
+        thumb_w = (htrack_w * canvas_w) / (app->content_total_w > 1 ? app->content_total_w : 1);
+        if (thumb_w < 18) thumb_w = 18;
+        if (thumb_w > htrack_w) thumb_w = htrack_w;
+        thumb_x = canvas_x + (max_sx > 0 ? ((app->scroll_x * (htrack_w - thumb_w)) / h_den) : 0);
         draw_bevel(app, canvas_x, canvas_y + canvas_h, canvas_w, sb_h, 1, COL_CHROME_DK);
-        draw_bevel(app, canvas_x + 2, canvas_y + canvas_h + 1, canvas_w / 2, sb_h - 2, 0, COL_CHROME);
+        draw_bevel(app, thumb_x, canvas_y + canvas_h + 1, thumb_w, sb_h - 2, 0, COL_CHROME);
+        add_hit(app, canvas_x, canvas_y + canvas_h, htrack_w, sb_h, 6, 1);
+        draw_bevel(app, canvas_x + canvas_w - 24, canvas_y + canvas_h, 12, sb_h, 0, COL_CHROME);
+        draw_text_ui(app, canvas_x + canvas_w - 21, canvas_y + canvas_h + 2, "<", COL_BLACK, 1);
+        add_hit(app, canvas_x + canvas_w - 24, canvas_y + canvas_h, 12, sb_h, 6, 2);
+        draw_bevel(app, canvas_x + canvas_w - 12, canvas_y + canvas_h, 12, sb_h, 0, COL_CHROME);
+        draw_text_ui(app, canvas_x + canvas_w - 9, canvas_y + canvas_h + 2, ">", COL_BLACK, 1);
+        add_hit(app, canvas_x + canvas_w - 12, canvas_y + canvas_h, 12, sb_h, 6, 3);
         draw_bevel(app, vsx, canvas_y + canvas_h, sb_w, sb_h, 0, COL_CHROME);
     }
 

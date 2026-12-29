@@ -9,7 +9,7 @@ AMIGA_FLAGS := -m68060 -m68881 -O2 -std=c99 $(COMMON_WARN) -D__AMIGA__
 HOST_FLAGS  := -O2 -std=c99 -D_DEFAULT_SOURCE $(COMMON_WARN)
 
 CORE_SRC  := src/doc.c src/layout.c src/outline_font.c src/ilbm.c src/io_formats.c \
-             src/spell.c src/arexx.c src/render.c src/ui.c
+             src/export_docs.c src/spell.c src/arexx.c src/render.c src/ui.c
 AMIGA_SRC := $(CORE_SRC) src/amiga_plat.c src/main.c
 HOST_SRC  := $(CORE_SRC) src/host_plat.c src/main.c
 TEST_SRC  := $(CORE_SRC) src/host_plat.c tests/test_finalwritter.c
