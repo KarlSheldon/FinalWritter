@@ -760,6 +760,392 @@ static void test_workbench_intuition_fonts(void)
     printf("PASS: Amiga Intuition/Workbench fonts (.font/Hunk), 1:1 & 4x4 AA, SWRT, PDF/DOCX/RTF, ARexx\n");
 }
 
+static int doc_contains_text(const FwDocument *doc, const char *needle)
+{
+    int p;
+    const FwSection *sec = &doc->secs[FW_SEC_BODY];
+    for (p = 0; p < sec->count; p++) {
+        if (sec->paras[p].text && strstr(sec->paras[p].text, needle)) return 1;
+    }
+    return 0;
+}
+
+static int doc_count_table_rows(const FwDocument *doc)
+{
+    int p, cnt = 0;
+    const FwSection *sec = &doc->secs[FW_SEC_BODY];
+    for (p = 0; p < sec->count; p++) {
+        if (sec->paras[p].fmt.table_flags & FW_TBL_ROW) cnt++;
+    }
+    return cnt;
+}
+
+static void test_wide_format_load_save(void)
+{
+    FwDocument doc, loaded;
+    FwLayout lay;
+    FwPrefs prefs;
+    FwTextAttr a;
+    char err[128] = "";
+    FILE *fp;
+
+    fw_doc_init(&doc);
+    fw_layout_init(&lay);
+    fw_default_prefs(&prefs);
+
+    /* Build a rich document with heading, styled body, and a 3-row table */
+    fw_default_attr(&a);
+    a.font_id = FW_FONT_SOFTSANS; a.size_pt = 16; a.style_flags = FW_STYLE_BOLD; a.color_idx = FW_COL_BLUE;
+    fw_doc_apply_attr_to_sel(&doc, &a, FW_AMASK_ALL);
+    fw_doc_insert_text(&doc, "Wide Format Test");
+    fw_doc_split_para(&doc);
+    fw_default_attr(&a);
+    a.style_flags = FW_STYLE_BOLD | FW_STYLE_ITALIC;
+    fw_doc_apply_attr_to_sel(&doc, &a, FW_AMASK_ALL);
+    fw_doc_insert_text(&doc, "Formatted");
+    fw_default_attr(&a);
+    fw_doc_apply_attr_to_sel(&doc, &a, FW_AMASK_ALL);
+    fw_doc_insert_text(&doc, " paragraph with accents.");
+    fw_doc_split_para(&doc);
+    {
+        FwParagraph *p;
+        int i;
+        static const char *const tr[3] = { "Item\tCount", "Apples\t12", "Oranges\t24" };
+        static const uint8_t tf[3] = { FW_TBL_ROW | FW_TBL_HEADER, FW_TBL_ROW, FW_TBL_ROW | FW_TBL_ALT | FW_TBL_LAST };
+        for (i = 0; i < 3; i++) {
+            p = &doc.secs[FW_SEC_BODY].paras[doc.cur_para];
+            p->fmt.table_flags = tf[i];
+            p->fmt.tab_count = 1;
+            p->fmt.tabs[0].pos_dp = 1800;
+            p->fmt.tabs[0].align = FW_TAB_RIGHT;
+            fw_doc_insert_text(&doc, tr[i]);
+            if (i < 2) fw_doc_split_para(&doc);
+        }
+    }
+    fw_layout_compute(&lay, &doc);
+
+    /* Save via fw_save_document_auto across all supported formats */
+    assert(fw_save_document_auto(&doc, &lay, "/tmp/aiw_wide.rtf", &prefs, err, sizeof(err)));
+    assert(fw_save_document_auto(&doc, &lay, "/tmp/aiw_wide.docx", &prefs, err, sizeof(err)));
+    assert(fw_save_document_auto(&doc, &lay, "/tmp/aiw_wide.odt", &prefs, err, sizeof(err)));
+    assert(fw_save_document_auto(&doc, &lay, "/tmp/aiw_wide.html", &prefs, err, sizeof(err)));
+    assert(fw_save_document_auto(&doc, &lay, "/tmp/aiw_wide.md", &prefs, err, sizeof(err)));
+    assert(fw_save_document_auto(&doc, &lay, "/tmp/aiw_wide.guide", &prefs, err, sizeof(err)));
+    assert(fw_save_document_auto(&doc, &lay, "/tmp/aiw_wide.csv", &prefs, err, sizeof(err)));
+    assert(fw_save_document_auto(&doc, &lay, "/tmp/aiw_wide.pdf", &prefs, err, sizeof(err)));
+
+    /* Reload each format via fw_load_document_auto and verify content + tables */
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide.rtf", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "Wide Format Test"));
+    assert(doc_contains_text(&loaded, "Formatted"));
+    assert(doc_count_table_rows(&loaded) >= 3);
+    fw_doc_free(&loaded);
+
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide.docx", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "Wide Format Test"));
+    assert(doc_count_table_rows(&loaded) >= 3);
+    fw_doc_free(&loaded);
+
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide.odt", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "Wide Format Test"));
+    assert(doc_count_table_rows(&loaded) >= 3);
+    fw_doc_free(&loaded);
+
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide.html", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "Wide Format Test"));
+    assert(doc_count_table_rows(&loaded) >= 3);
+    fw_doc_free(&loaded);
+
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide.md", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "Wide Format Test"));
+    assert(doc_count_table_rows(&loaded) >= 3);
+    fw_doc_free(&loaded);
+
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide.guide", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "Wide Format Test"));
+    fw_doc_free(&loaded);
+
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide.csv", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "Apples"));
+    assert(doc_count_table_rows(&loaded) == 3);
+    fw_doc_free(&loaded);
+
+    /* FTXT with ANSI SGR bold/italic/color sequences */
+    fp = fopen("/tmp/aiw_wide_ansi.ftxt", "wb");
+    assert(fp != NULL);
+    {
+        static const char msg[] = "\x1B[1mBoldWord\x1B[0m \x1B[3;31mRedItal\x1B[0m";
+        uint32_t mlen = (uint32_t)strlen(msg);
+        uint32_t pad = mlen & 1U;
+        uint32_t fsz = 4 + 8 + mlen + pad;
+        uint8_t hdr[20];
+        memcpy(hdr, "FORM", 4);
+        hdr[4] = (uint8_t)(fsz >> 24); hdr[5] = (uint8_t)(fsz >> 16);
+        hdr[6] = (uint8_t)(fsz >> 8);  hdr[7] = (uint8_t)fsz;
+        memcpy(hdr + 8, "FTXTCHRS", 8);
+        hdr[16] = (uint8_t)(mlen >> 24); hdr[17] = (uint8_t)(mlen >> 16);
+        hdr[18] = (uint8_t)(mlen >> 8);  hdr[19] = (uint8_t)mlen;
+        fwrite(hdr, 1, 20, fp);
+        fwrite(msg, 1, mlen, fp);
+        if (pad) fputc(0, fp);
+        fclose(fp);
+    }
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide_ansi.ftxt", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "BoldWord"));
+    assert(doc_contains_text(&loaded, "RedItal"));
+    {
+        FwParagraph *p = &loaded.secs[FW_SEC_BODY].paras[0];
+        assert(loaded.attrs.items[p->attr_ids[0]].style_flags & FW_STYLE_BOLD);
+    }
+    fw_doc_free(&loaded);
+
+    /* Test magic-first detection on extensionless DOCX copy */
+    {
+        FILE *in = fopen("/tmp/aiw_wide.docx", "rb");
+        FILE *out = fopen("/tmp/aiw_wide_nomagic_ext", "wb");
+        uint8_t buf[512];
+        size_t nr;
+        assert(in && out);
+        while ((nr = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, nr, out);
+        fclose(in); fclose(out);
+    }
+    fw_doc_init(&loaded);
+    assert(fw_load_document_auto(&loaded, "/tmp/aiw_wide_nomagic_ext", err, sizeof(err)));
+    assert(doc_contains_text(&loaded, "Wide Format Test"));
+    fw_doc_free(&loaded);
+
+    fw_layout_free(&lay);
+    fw_doc_free(&doc);
+    printf("PASS: Wide format load/save (RTF/DOCX/ODT/HTML5/MD/Guide/FTXT-ANSI/CSV/PDF + magic)\n");
+}
+
+static void test_full_clipboard(void)
+{
+    FwApp app;
+    FwTextAttr a;
+    char buf[256] = "";
+    char rep[160] = "";
+    char err[128] = "";
+    uint8_t *raw = NULL;
+    size_t rlen = 0;
+
+    fw_app_init(&app);
+    fw_clip_clear(&app);
+
+    /* Rich text Copy / Paste across fw_doc_clear() */
+    fw_default_attr(&a);
+    a.style_flags = FW_STYLE_BOLD | FW_STYLE_ITALIC;
+    a.color_idx = FW_COL_RED;
+    fw_doc_apply_attr_to_sel(&app.doc, &a, FW_AMASK_ALL);
+    fw_doc_insert_text(&app.doc, "RichClip");
+    fw_doc_select_all(&app.doc);
+    assert(fw_clip_copy(&app));
+
+    fw_doc_clear(&app.doc);
+    assert(fw_clip_paste(&app, 0));
+    assert(doc_contains_text(&app.doc, "RichClip"));
+    {
+        FwParagraph *p = &app.doc.secs[FW_SEC_BODY].paras[0];
+        assert(app.doc.attrs.items[p->attr_ids[0]].style_flags & FW_STYLE_BOLD);
+        assert(app.doc.attrs.items[p->attr_ids[0]].color_idx == FW_COL_RED);
+    }
+
+    /* Paste Plain strips formatting */
+    fw_doc_clear(&app.doc);
+    fw_default_attr(&a);
+    fw_doc_apply_attr_to_sel(&app.doc, &a, FW_AMASK_ALL);
+    assert(fw_clip_paste(&app, 1));
+    assert(doc_contains_text(&app.doc, "RichClip"));
+    {
+        FwParagraph *p = &app.doc.secs[FW_SEC_BODY].paras[0];
+        assert((app.doc.attrs.items[p->attr_ids[0]].style_flags & FW_STYLE_BOLD) == 0);
+    }
+
+    /* Multi-unit isolation (unit 0 vs unit 1) */
+    app.prefs.clip_unit = 1;
+    assert(fw_clip_set_text(&app, "UnitOneText"));
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)));
+    assert(strcmp(buf, "UnitOneText") == 0);
+    app.prefs.clip_unit = 0;
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)));
+    assert(strstr(buf, "RichClip") != NULL);
+
+    /* Export/Import clipboard file & ARexx commands */
+    assert(fw_clip_export_file(&app, "/tmp/aiw_clip_u0.iff", err, sizeof(err)));
+    app.prefs.clip_unit = 2;
+    assert(fw_clip_import_file(&app, "/tmp/aiw_clip_u0.iff", err, sizeof(err)));
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)));
+    assert(strstr(buf, "RichClip") != NULL);
+
+    /* External FORM FTXT injection */
+    {
+        static const uint8_t ext_ftxt[] = {
+            'F','O','R','M', 0,0,0,22,
+            'F','T','X','T','C','H','R','S', 0,0,0,10,
+            'E','x','t','e','r','n','F','T','X','T'
+        };
+        assert(fw_plat_clip_write(3, ext_ftxt, sizeof(ext_ftxt)));
+        app.prefs.clip_unit = 3;
+        fw_doc_clear(&app.doc);
+        assert(fw_clip_paste(&app, 0));
+        assert(doc_contains_text(&app.doc, "ExternFTXT"));
+    }
+
+    /* Graphic FORM ILBM Copy / Cut / Paste */
+    app.prefs.clip_unit = 0;
+    fw_doc_clear(&app.doc);
+    assert(fw_import_graphic_file(&app, "support/ClipArt/AmigaCheck.iff", err, sizeof(err)));
+    assert(app.doc.gfx_count == 1);
+    app.doc.selected_gfx = 0;
+    assert(fw_clip_copy(&app));
+    assert(fw_plat_clip_read(0, &raw, &rlen) && rlen > 12 && memcmp(raw + 8, "ILBM", 4) == 0);
+    free(raw); raw = NULL;
+    assert(fw_clip_cut(&app));
+    assert(app.doc.gfx_count == 0);
+    assert(fw_clip_paste(&app, 0));
+    assert(app.doc.gfx_count == 1);
+
+    /* ARexx clipboard commands */
+    assert(fw_arexx_exec(&app, "CLIPUNIT 4", rep, sizeof(rep)) == 0 && app.prefs.clip_unit == 4);
+    assert(fw_arexx_exec(&app, "CLIPCOPYTEXT HelloARexxClip", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "CLIPGETTEXT", rep, sizeof(rep)) == 0 && strcmp(rep, "HelloARexxClip") == 0);
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTEPLAIN", rep, sizeof(rep)) == 0);
+    assert(doc_contains_text(&app.doc, "HelloARexxClip"));
+    assert(fw_arexx_exec(&app, "CLIPCLEAR", rep, sizeof(rep)) == 0);
+
+    fw_app_free(&app);
+    printf("PASS: Full IFF clipboard (rich FTXT+AWRT, plain, ILBM gfx, units 0-9, file I/O, ARexx)\n");
+}
+
+static void test_datatypes_graphics_and_tables(void)
+{
+    FwApp app;
+    FwDocument doc2;
+    uint32_t *argb = NULL, *argb2 = NULL;
+    uint8_t *ilbm = NULL;
+    size_t ilbm_len = 0;
+    int w = 0, h = 0, w2 = 0, h2 = 0;
+    char err[128] = "";
+    char rep[160] = "";
+    FILE *fp;
+
+    fw_app_init(&app);
+
+    /* Decode PNG, BMP, GIF generated by make_support_assets.py */
+    assert(fw_image_load_file("support/ClipArt/AmigaChart.png", &argb, &w, &h));
+    assert(w == 240 && h == 140 && argb != NULL);
+    /* Verify fw_ilbm_encode -> fw_ilbm_decode round-trip */
+    assert(fw_ilbm_encode(argb, w, h, &ilbm, &ilbm_len) && ilbm_len > 24);
+    assert(fw_ilbm_decode(ilbm, ilbm_len, &argb2, &w2, &h2));
+    assert(w2 == w && h2 == h && argb2 != NULL);
+    free(ilbm); free(argb2); free(argb); argb = NULL;
+
+    assert(fw_image_load_file("support/ClipArt/AmigaBadge.bmp", &argb, &w, &h));
+    assert(w == 120 && h == 64);
+    free(argb); argb = NULL;
+
+    assert(fw_image_load_file("support/ClipArt/AmigaStar.gif", &argb, &w, &h));
+    assert(w == 64 && h == 64);
+    free(argb); argb = NULL;
+
+    /* Create & decode PPM (P6) and TGA (type 2 uncompressed 24-bit) */
+    fp = fopen("/tmp/aiw_test.ppm", "wb");
+    assert(fp != NULL);
+    fprintf(fp, "P6\n4 3\n255\n");
+    for (w = 0; w < 12; w++) { fputc(200, fp); fputc(80, fp); fputc(40, fp); }
+    fclose(fp);
+    assert(fw_image_load_file("/tmp/aiw_test.ppm", &argb, &w, &h) && w == 4 && h == 3);
+    free(argb); argb = NULL;
+
+    fp = fopen("/tmp/aiw_test.tga", "wb");
+    assert(fp != NULL);
+    {
+        uint8_t thdr[18] = {0};
+        thdr[2] = 2; /* uncompressed truecolor */
+        thdr[12] = 4; thdr[14] = 2; /* 4x2 */
+        thdr[16] = 24; thdr[17] = 0x20; /* top-left */
+        fwrite(thdr, 1, 18, fp);
+        for (w = 0; w < 8; w++) { fputc(10, fp); fputc(120, fp); fputc(220, fp); }
+    }
+    fclose(fp);
+    assert(fw_image_load_file("/tmp/aiw_test.tga", &argb, &w, &h) && w == 4 && h == 2);
+    free(argb); argb = NULL;
+
+    /* Import graphics into document via fw_import_any_file */
+    assert(fw_import_any_file(&app, "support/ClipArt/AmigaChart.png", 1, err, sizeof(err)));
+    assert(fw_import_any_file(&app, "support/ClipArt/AmigaBadge.bmp", 1, err, sizeof(err)));
+    assert(fw_import_any_file(&app, "support/ClipArt/AmigaStar.gif", 1, err, sizeof(err)));
+    assert(app.doc.gfx_count == 3);
+
+    /* Import spreadsheet/table formats: CSV, TSV, SYLK, DIF, XLSX (DEFLATE), ODS (DEFLATE) */
+    {
+        static const char *const tbl_files[] = {
+            "support/Documents/BudgetQ4.csv",
+            "support/Documents/BudgetQ4.slk",
+            "support/Documents/BudgetQ4.dif",
+            "support/Documents/BudgetQ4.xlsx",
+            "support/Documents/BudgetQ4.ods"
+        };
+        int i;
+        for (i = 0; i < 5; i++) {
+            fw_doc_clear(&app.doc);
+            assert(fw_import_table_file(&app.doc, tbl_files[i], err, sizeof(err)));
+            assert(doc_contains_text(&app.doc, "Department"));
+            assert(doc_contains_text(&app.doc, "Hardware"));
+            assert(doc_contains_text(&app.doc, "42100"));
+            assert(doc_count_table_rows(&app.doc) == 5);
+            /* Verify text col 0 is FW_TAB_LEFT and numeric col 1 is FW_TAB_RIGHT */
+            assert(app.doc.secs[FW_SEC_BODY].paras[0].fmt.tab_count >= 5);
+            assert(app.doc.secs[FW_SEC_BODY].paras[0].fmt.tabs[0].align == FW_TAB_LEFT);
+            assert(app.doc.secs[FW_SEC_BODY].paras[0].fmt.tabs[1].align == FW_TAB_RIGHT);
+        }
+    }
+
+    /* TSV import */
+    fp = fopen("/tmp/aiw_test.tsv", "w");
+    assert(fp != NULL);
+    fprintf(fp, "Region\tSales\nNorth\t150\nSouth\t230\n");
+    fclose(fp);
+    fw_doc_clear(&app.doc);
+    assert(fw_import_table_file(&app.doc, "/tmp/aiw_test.tsv", err, sizeof(err)));
+    assert(doc_count_table_rows(&app.doc) == 3);
+
+    /* SWRT table persistence + ImportShowcase.fw load + ARexx IMPORTTABLE / IMPORTGFX */
+    assert(fw_save_swrt(&app.doc, "/tmp/aiw_tbl_rt.fw", &app.prefs, err, sizeof(err)));
+    fw_doc_init(&doc2);
+    assert(fw_load_swrt(&doc2, "/tmp/aiw_tbl_rt.fw", err, sizeof(err)));
+    assert(doc_count_table_rows(&doc2) == 3);
+    fw_doc_free(&doc2);
+
+    assert(fw_load_swrt(&app.doc, "support/Documents/ImportShowcase.fw", err, sizeof(err)));
+    fw_layout_compute(&app.layout, &app.doc);
+    assert(doc_count_table_rows(&app.doc) == 5);
+    assert(app.doc.gfx_count >= 1);
+    assert(fw_export_pdf(&app.doc, &app.layout, "/tmp/aiw_imp.pdf", err, sizeof(err)));
+    assert(fw_export_docx(&app.doc, "/tmp/aiw_imp.docx", err, sizeof(err)));
+    assert(fw_export_rtf(&app.doc, "/tmp/aiw_imp.rtf", err, sizeof(err)));
+    assert(fw_export_odt(&app.doc, "/tmp/aiw_imp.odt", err, sizeof(err)));
+    assert(fw_export_html(&app.doc, "/tmp/aiw_imp.html", err, sizeof(err)));
+    assert(fw_export_markdown(&app.doc, "/tmp/aiw_imp.md", err, sizeof(err)));
+
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "IMPORTTABLE support/Documents/BudgetQ4.xlsx", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "IMPORTGFX support/ClipArt/AmigaChart.png", rep, sizeof(rep)) == 0);
+    assert(doc_count_table_rows(&app.doc) == 5 && app.doc.gfx_count == 1);
+
+    fw_app_free(&app);
+    printf("PASS: DataTypes graphics (PNG/BMP/GIF/PPM/TGA/ILBM) & tables (CSV/TSV/SYLK/DIF/XLSX/ODS) + ARexx\n");
+}
+
 int main(void)
 {
     test_doc_editing_and_undo();
@@ -772,6 +1158,9 @@ int main(void)
     test_top_toolbars_and_toggles();
     test_uk_inline_speller();
     test_workbench_intuition_fonts();
+    test_wide_format_load_save();
+    test_full_clipboard();
+    test_datatypes_graphics_and_tables();
     printf("ALL AIWITER HOST TESTS PASSED!\n");
     return 0;
 }

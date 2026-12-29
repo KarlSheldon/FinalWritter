@@ -11,6 +11,8 @@ import os
 import shutil
 import struct
 import sys
+import zipfile
+import zlib
 
 
 def iff_chunk(cid, payload):
@@ -399,8 +401,8 @@ def pack_attr(font_id=0, size_pt=12, leading_pt=0, style_flags=0, pos=0, width_p
     return struct.pack(">BBBBBBBBBB", font_id, size_pt, leading_pt, style_flags, pos, width_pct, case_mode, color_idx, oblique_pct, 0)
 
 
-def pack_pfmt(left=0, right=5040, indent=0, hot=360, align=0, spacing=0, hyphen=0, pb=0, style_id=0, outline=0, tabs=()):
-    hdr = struct.pack(">iiiiBBBBBBBB", left, right, indent, hot, align, spacing, hyphen, pb, style_id, outline, len(tabs), 0)
+def pack_pfmt(left=0, right=5040, indent=0, hot=360, align=0, spacing=0, hyphen=0, pb=0, style_id=0, outline=0, tabs=(), table_flags=0):
+    hdr = struct.pack(">iiiiBBBBBBBB", left, right, indent, hot, align, spacing, hyphen, pb, style_id, outline, len(tabs), table_flags)
     tb = bytearray()
     for pos, al in tabs:
         tb += struct.pack(">iBB", pos, al, 0)
@@ -982,10 +984,378 @@ def default_styles():
     ]
 
 
+def _png_chunk(ctype, data):
+    crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", crc)
+
+
+def make_chart_png(path, ilbm_out_path=None):
+    """Generate a crisp 240x140 RGB PNG bar chart (and optional matching ILBM)."""
+    w, h = 240, 140
+    pal = [
+        (255, 255, 255),  # 0 white bg
+        (28, 34, 46),     # 1 dark border/axes
+        (216, 224, 234),  # 2 light gridline
+        (246, 248, 252),  # 3 plot area tint
+        (36, 94, 176),    # 4 Q1 blue
+        (54, 148, 98),    # 5 Q2 green
+        (218, 128, 32),   # 6 Q3 amber
+        (194, 54, 54),    # 7 Q4 red
+        (96, 110, 128),   # 8 muted label bar
+        (180, 194, 214),  # 9 bar highlight
+    ] + [(0, 0, 0)] * 6
+    px = [0] * (w * h)
+
+    def rect(x0, y0, x1, y1, c):
+        for yy in range(max(0, y0), min(h, y1)):
+            row = yy * w
+            for xx in range(max(0, x0), min(w, x1)):
+                px[row + xx] = c
+
+    # Outer frame & plot area
+    rect(0, 0, w, h, 0)
+    rect(0, 0, w, 1, 1); rect(0, h - 1, w, h, 1)
+    rect(0, 0, 1, h, 1); rect(w - 1, 0, w, h, 1)
+    # Header accent strip
+    rect(1, 1, w - 1, 18, 4)
+    # Simple pixel-block title "Q1-Q4" indicator bars inside header
+    for k in range(4):
+        rect(10 + k * 14, 6, 19 + k * 14, 13, 0 if k != 3 else 7)
+    rect(168, 7, 226, 12, 9)
+
+    # Plot background and horizontal gridlines
+    px0, py0, px1, py1 = 30, 28, 222, 114
+    rect(px0, py0, px1, py1, 3)
+    for gy in (45, 62, 79, 96):
+        rect(px0, gy, px1, gy + 1, 2)
+        rect(px0 - 4, gy, px0, gy + 1, 1)
+    # Axes
+    rect(px0, py0, px0 + 2, py1 + 1, 1)
+    rect(px0, py1, px1 + 2, py1 + 2, 1)
+
+    # Bars: Q1=42, Q2=58, Q3=64, Q4=82 (max scale ~90)
+    bars = [(42, 4), (58, 5), (64, 6), (82, 7)]
+    plot_h = py1 - py0 - 6
+    for i, (val, col) in enumerate(bars):
+        bx0 = px0 + 14 + i * 44
+        bx1 = bx0 + 28
+        bh = int(round((val / 90.0) * plot_h))
+        by0 = py1 - bh
+        rect(bx0, by0, bx1, py1, col)
+        rect(bx0, by0, bx0 + 4, py1, 9)  # bevel highlight
+        rect(bx0, by0, bx1, by0 + 1, 1)
+        rect(bx0, by0, bx0 + 1, py1, 1)
+        rect(bx1 - 1, by0, bx1, py1, 1)
+        # Small color swatch + label block below x-axis
+        rect(bx0 + 6, py1 + 7, bx0 + 22, py1 + 13, col)
+
+    # Write PNG (24-bit RGB, filter 0)
+    raw_rows = bytearray()
+    for y in range(h):
+        raw_rows.append(0)
+        row = y * w
+        for x in range(w):
+            r, g, b = pal[px[row + x]]
+            raw_rows.extend((r, g, b))
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", zlib.compress(bytes(raw_rows), 6)) + _png_chunk(b"IEND", b"")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(png)
+
+    ilbm_bytes = None
+    if ilbm_out_path:
+        ilbm_bytes = write_ilbm(ilbm_out_path, w, h, pal, px)
+    return png, ilbm_bytes
+
+
+def make_badge_bmp(path):
+    """Generate a 120x64 24-bit BI_RGB Windows/OS2 BMP badge."""
+    w, h = 120, 64
+    row_stride = (w * 3 + 3) & ~3
+    img = bytearray(row_stride * h)
+    for y in range(h):
+        # Bottom-up rows
+        src_y = h - 1 - y
+        for x in range(w):
+            if x < 2 or x >= w - 2 or src_y < 2 or src_y >= h - 2:
+                r, g, b = (24, 30, 44)
+            elif ((x // 12) + (src_y // 12)) & 1 and src_y < 24:
+                r, g, b = (200, 40, 40)
+            elif src_y < 24:
+                r, g, b = (250, 250, 252)
+            elif src_y < 44:
+                r, g, b = (36, 86, 168)
+            else:
+                r, g, b = (232, 238, 246)
+            o = y * row_stride + x * 3
+            img[o] = b; img[o + 1] = g; img[o + 2] = r
+    bf_size = 54 + len(img)
+    bmp = struct.pack("<2sIHHI", b"BM", bf_size, 0, 0, 54)
+    bmp += struct.pack("<IIIHHIIIIII", 40, w, h, 1, 24, 0, len(img), 2835, 2835, 0, 0)
+    bmp += bytes(img)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(bmp)
+    return bmp
+
+
+def _gif_lzw_encode(indices, min_code_size=3):
+    """Minimal pure-Python GIF LZW encoder using periodic clear codes."""
+    clear_code = 1 << min_code_size
+    eoi_code = clear_code + 1
+    code_size = min_code_size + 1
+    bit_buf = 0
+    bit_len = 0
+    out = bytearray()
+
+    def emit(code, sz):
+        nonlocal bit_buf, bit_len
+        bit_buf |= (code << bit_len)
+        bit_len += sz
+        while bit_len >= 8:
+            out.append(bit_buf & 0xFF)
+            bit_buf >>= 8
+            bit_len -= 8
+
+    emit(clear_code, code_size)
+    dictionary = {(i,): i for i in range(clear_code)}
+    next_code = eoi_code + 1
+    cur = (indices[0],) if indices else ()
+    for px in indices[1:]:
+        nxt = cur + (px,)
+        if nxt in dictionary:
+            cur = nxt
+        else:
+            emit(dictionary[cur], code_size)
+            if next_code < 4096:
+                dictionary[nxt] = next_code
+                if next_code == (1 << code_size) and code_size < 12:
+                    code_size += 1
+                next_code += 1
+            else:
+                emit(clear_code, code_size)
+                dictionary = {(i,): i for i in range(clear_code)}
+                next_code = eoi_code + 1
+                code_size = min_code_size + 1
+            cur = (px,)
+    if cur:
+        emit(dictionary[cur], code_size)
+    emit(eoi_code, code_size)
+    if bit_len > 0:
+        out.append(bit_buf & 0xFF)
+
+    # Sub-block packetize
+    sub = bytearray([min_code_size])
+    pos = 0
+    while pos < len(out):
+        chunk = out[pos:pos + 255]
+        sub.append(len(chunk))
+        sub.extend(chunk)
+        pos += len(chunk)
+    sub.append(0)
+    return bytes(sub)
+
+
+def make_star_gif(path):
+    """Generate a valid 64x64 GIF89a graphic with an Amiga checkmark star."""
+    w, h = 64, 64
+    pal = [
+        (255, 255, 255),  # 0 white bg
+        (28, 72, 148),    # 1 blue border/diamond
+        (214, 48, 48),    # 2 red star
+        (244, 196, 48),   # 3 gold highlight
+        (40, 48, 60),     # 4 dark outline
+        (210, 224, 244),  # 5 light blue
+        (0, 0, 0),
+        (0, 0, 0),
+    ]
+    px = [0] * (w * h)
+    cx, cy = 32.0, 32.0
+    for y in range(h):
+        for x in range(w):
+            dx, dy = x - cx, y - cy
+            d = math.hypot(dx, dy)
+            ang = math.atan2(dy, dx)
+            r_star = 18.0 + 9.0 * math.cos(5.0 * ang + math.pi * 0.5)
+            if x < 2 or x >= w - 2 or y < 2 or y >= h - 2:
+                px[y * w + x] = 4
+            elif d <= r_star - 2.0:
+                px[y * w + x] = 3 if d <= 8.0 else 2
+            elif d <= r_star:
+                px[y * w + x] = 4
+            elif d <= 29.0:
+                px[y * w + x] = 5 if ((x + y) & 7) < 2 else 1
+    gct = bytearray()
+    for r, g, b in pal:
+        gct.extend((r, g, b))
+    gif = bytearray()
+    gif += b"GIF89a"
+    gif += struct.pack("<HHBBB", w, h, 0x80 | 0x70 | 0x02, 0, 0)
+    gif += gct
+    gif += struct.pack("<BHHHHB", 0x2C, 0, 0, w, h, 0)
+    gif += _gif_lzw_encode(px, min_code_size=3)
+    gif += b"\x3B"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(bytes(gif))
+    return bytes(gif)
+
+
+def make_budget_tables(doc_dir):
+    """Generate BudgetQ4 in CSV, SYLK, DIF, XLSX (DEFLATE), and ODS (DEFLATE) formats."""
+    os.makedirs(doc_dir, exist_ok=True)
+    rows = [
+        ["Department", "Q1", "Q2", "Q3", "Q4"],
+        ["Hardware",   "12400", "14200", "15800", "18900"],
+        ["Software",   "9800",  "11500", "13100", "16400"],
+        ["Publishing", "4200",  "4900",  "5400",  "6800"],
+        ["Total",      "26400", "30600", "34300", "42100"],
+    ]
+
+    # CSV
+    with open(os.path.join(doc_dir, "BudgetQ4.csv"), "w", encoding="latin1") as f:
+        for r in rows:
+            f.write(",".join(r) + "\n")
+
+    # SYLK
+    with open(os.path.join(doc_dir, "BudgetQ4.slk"), "w", encoding="latin1") as f:
+        f.write("ID;PAiWiter\n")
+        f.write(f"B;Y{len(rows)};X{len(rows[0])}\n")
+        for r_i, r in enumerate(rows, 1):
+            for c_i, val in enumerate(r, 1):
+                if val.isdigit():
+                    f.write(f"C;Y{r_i};X{c_i};K{val}\n")
+                else:
+                    f.write(f'C;Y{r_i};X{c_i};K"{val}"\n')
+        f.write("E\n")
+
+    # DIF
+    with open(os.path.join(doc_dir, "BudgetQ4.dif"), "w", encoding="latin1") as f:
+        f.write('TABLE\n0,1\n"BudgetQ4"\n')
+        f.write(f"VECTORS\n0,{len(rows[0])}\n\"\"\n")
+        f.write(f"TUPLES\n0,{len(rows)}\n\"\"\n")
+        f.write("DATA\n0,0\n\"\"\n")
+        for r in rows:
+            f.write("-1,0\nBOT\n")
+            for val in r:
+                if val.isdigit():
+                    f.write(f"0,{val}\nV\n")
+                else:
+                    f.write(f'1,0\n"{val}"\n')
+        f.write("-1,0\nEOD\n")
+
+    # XLSX (DEFLATE OOXML with sharedStrings.xml + sheet1.xml)
+    shared = []
+    shared_idx = {}
+    for r in rows:
+        for val in r:
+            if not val.isdigit() and val not in shared_idx:
+                shared_idx[val] = len(shared)
+                shared.append(val)
+    sst_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="{len(shared)}" uniqueCount="{len(shared)}">'
+        + "".join(f"<si><t>{s}</t></si>" for s in shared)
+        + "</sst>"
+    )
+    sheet_rows = []
+    for r_i, r in enumerate(rows, 1):
+        cells = []
+        for c_i, val in enumerate(r):
+            ref = f"{chr(ord('A') + c_i)}{r_i}"
+            if val.isdigit():
+                cells.append(f'<c r="{ref}"><v>{val}</v></c>')
+            else:
+                cells.append(f'<c r="{ref}" t="s"><v>{shared_idx[val]}</v></c>')
+        sheet_rows.append(f'<row r="{r_i}">' + "".join(cells) + "</row>")
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<sheetData>" + "".join(sheet_rows) + "</sheetData></worksheet>"
+    )
+    ct_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'
+        "</Types>"
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        "</Relationships>"
+    )
+    wb_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="BudgetQ4" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    wb_rels = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>'
+        "</Relationships>"
+    )
+    with zipfile.ZipFile(os.path.join(doc_dir, "BudgetQ4.xlsx"), "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", ct_xml)
+        zf.writestr("_rels/.rels", rels_xml)
+        zf.writestr("xl/workbook.xml", wb_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", wb_rels)
+        zf.writestr("xl/sharedStrings.xml", sst_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+
+    # ODS (DEFLATE OpenDocument Spreadsheet with table:number-columns-repeated)
+    ods_rows = []
+    for r in rows:
+        cs = []
+        for val in r:
+            if val.isdigit():
+                cs.append(f'<table:table-cell office:value-type="float" office:value="{val}"><text:p>{val}</text:p></table:table-cell>')
+            else:
+                cs.append(f'<table:table-cell office:value-type="string"><text:p>{val}</text:p></table:table-cell>')
+        # Append repeated empty cell to exercise number-columns-repeated parsing
+        cs.append('<table:table-cell table:number-columns-repeated="2"/>')
+        ods_rows.append("<table:table-row>" + "".join(cs) + "</table:table-row>")
+    ods_content = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">'
+        '<office:body><office:spreadsheet><table:table table:name="BudgetQ4">'
+        + "".join(ods_rows)
+        + "</table:table></office:spreadsheet></office:body></office:document-content>"
+    )
+    ods_manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">'
+        '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        "</manifest:manifest>"
+    )
+    with zipfile.ZipFile(os.path.join(doc_dir, "BudgetQ4.ods"), "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet", compress_type=zipfile.ZIP_STORED)
+        zf.writestr("META-INF/manifest.xml", ods_manifest)
+        zf.writestr("content.xml", ods_content)
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "support"
     sail_raw = make_sailboat_ilbm(os.path.join(root, "ClipArt", "Sailboat.iff"))
     make_boing_ilbm(os.path.join(root, "ClipArt", "AmigaCheck.iff"))
+    _, chart_ilbm = make_chart_png(
+        os.path.join(root, "ClipArt", "AmigaChart.png"),
+        os.path.join(root, "ClipArt", "AmigaChart.iff"),
+    )
+    make_badge_bmp(os.path.join(root, "ClipArt", "AmigaBadge.bmp"))
+    make_star_gif(os.path.join(root, "ClipArt", "AmigaStar.gif"))
+    make_budget_tables(os.path.join(root, "Documents"))
     make_dictionaries(os.path.join(root, "Dictionaries"))
     build_fonts(os.path.join(root, "Fonts"))
 
@@ -1179,6 +1549,55 @@ def main():
     uk_body = [(pf, txt, [aid] * len(txt)) for pf, txt, aid in uk_lines]
     write_swrt(os.path.join(root, "Documents", "UKSpellDemo.fw"), attrs, styles, [uk_body, empty, empty, header, footer], fonts=doc_fonts)
 
+    # ImportShowcase.fw - showcases imported spreadsheet table + embedded chart graphic
+    imp_attrs = [
+        pack_attr(4, 20, 0, 1, color_idx=1),  # 0: Title TTF Sans 20 Bold Blue
+        pack_attr(4, 11, 0, 2, color_idx=6),  # 1: Subtitle italic grey
+        pack_attr(6, 11, 0, 0, color_idx=0),  # 2: Body Intellifont SoftTimes 11
+        pack_attr(4, 10, 0, 1, color_idx=0),  # 3: Table header TTF Sans 10 Bold
+        pack_attr(4, 10, 0, 0, color_idx=0),  # 4: Table data TTF Sans 10
+        pack_attr(4, 10, 0, 1, color_idx=1),  # 5: Table total TTF Sans 10 Bold Blue
+        pack_attr(7, 10, 0, 2, color_idx=6),  # 6: Header/Footer italic grey
+    ]
+    tbl_tabs = [
+        (1440, 0),  # Department left-aligned (FW_TAB_LEFT)
+        (2340, 1),  # Q1 right-aligned (FW_TAB_RIGHT)
+        (3240, 1),  # Q2 right-aligned (FW_TAB_RIGHT)
+        (4140, 1),  # Q3 right-aligned (FW_TAB_RIGHT)
+        (5040, 1),  # Q4 right-aligned (FW_TAB_RIGHT)
+    ]
+    tbl_rows = [
+        ("Department\tQ1\tQ2\tQ3\tQ4",           0x03, 3),  # ROW | HEADER
+        ("Hardware\t12,400\t14,200\t15,800\t18,900", 0x01, 4),  # ROW
+        ("Software\t9,800\t11,500\t13,100\t16,400",  0x05, 4),  # ROW | ALT
+        ("Publishing\t4,200\t4,900\t5,400\t6,800",   0x01, 4),  # ROW
+        ("Total\t26,400\t30,600\t34,300\t42,100",    0x0D, 5),  # ROW | ALT | LAST
+    ]
+    imp_body = []
+    for pf_b, txt, aid in [
+        (pack_pfmt(align=1, style_id=2), "AiWiter Format Import Showcase", 0),
+        (pack_pfmt(align=1, style_id=0), "Imported Spreadsheet Table & Embedded Chart Graphic", 1),
+        (pack_pfmt(align=0, style_id=0), "", 2),
+        (pack_pfmt(align=0, style_id=0), "Quarterly Revenue Summary (imported via spreadsheet table):", 2),
+    ]:
+        imp_body.append((pf_b, txt, [aid] * len(txt)))
+    for rtxt, tflags, raid in tbl_rows:
+        imp_body.append((pack_pfmt(left=0, right=5040, align=0, style_id=0, tabs=tbl_tabs, table_flags=tflags), rtxt, [raid] * len(rtxt)))
+    for pf_b, txt, aid in [
+        (pack_pfmt(align=0, style_id=0), "", 2),
+        (pack_pfmt(align=0, style_id=0), "Embedded Chart Graphic (imported chart image):", 2),
+    ]:
+        imp_body.append((pf_b, txt, [aid] * len(txt)))
+    # Position chart graphic cleanly below the table inside the 100% viewport
+    imp_gfx = [
+        (5, 0, 0, 0, 0, 1, 0, 7, 1320, 2900, 3480, 2030, 1, "ClipArt/AmigaChart.png", chart_ilbm),
+        (1, 0, 0, 0, 0, 2, 1, 7, 540, 1320, 5040, 0, 2, "", b""),
+    ]
+    imp_ftr_txt = "Formats: SWRT DOCX ODT RTF HTML MD Guide PDF CSV XLSX ODS SYLK DIF  |  IFF Clip"
+    imp_header = [(pack_pfmt(align=1), hdr_txt, [6] * len(hdr_txt))]
+    imp_footer = [(pack_pfmt(align=1), imp_ftr_txt, [6] * len(imp_ftr_txt))]
+    write_swrt(os.path.join(root, "Documents", "ImportShowcase.fw"), imp_attrs, styles, [imp_body, empty, empty, imp_header, imp_footer], imp_gfx, fonts=doc_fonts)
+
     # ARexx macro scripts
     arexx_dir = os.path.join(root, "ARexx")
     os.makedirs(arexx_dir, exist_ok=True)
@@ -1198,7 +1617,7 @@ def main():
     os.makedirs(prefs_dir, exist_ok=True)
     with open(os.path.join(prefs_dir, "AiWiter.prefs"), "w") as f:
         f.write("# AiWiter 1.0 Preferences\n")
-        f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nSHOW_TB_ACTION=1\nSHOW_TB_FORMAT=1\nSHOW_TB_DRAW=1\nTABBED_TOOLBARS=0\nLIVE_SPELL=1\nMAKE_BACKUP=1\n")
+        f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nSHOW_TB_ACTION=1\nSHOW_TB_FORMAT=1\nSHOW_TB_DRAW=1\nTABBED_TOOLBARS=0\nLIVE_SPELL=1\nCLIP_UNIT=0\nMAKE_BACKUP=1\n")
         f.write("NO_ICON=0\nAUTO_SUGGEST=1\nHYPHEN_DEFAULT=0\nASCII_WRAP=72\n")
         f.write("DOCDRAWER=Documents\nGFXDRAWER=ClipArt\nMACRODRAWER=ARexx\nFONTDRAWER=Fonts\n")
 

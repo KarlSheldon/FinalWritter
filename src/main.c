@@ -32,9 +32,18 @@ static void print_help(void)
     printf("  --export-ps <out>   Export document to PostScript Level 2\n");
     printf("  --export-pdf <out>  Export document to PDF 1.4\n");
     printf("  --export-docx <out> Save document as Microsoft Word (.docx)\n");
-    printf("  --export-txt <out>  Export document to plain ASCII\n");
+    printf("  --export-odt <out>  Save document as OpenDocument (.odt)\n");
     printf("  --export-rtf <out>  Save document as Rich Text Format (.rtf)\n");
+    printf("  --export-html <out> Export document as HTML5 (.html)\n");
+    printf("  --export-md <out>   Export document as Markdown (.md)\n");
+    printf("  --export-guide <o>  Export document as AmigaGuide (.guide)\n");
+    printf("  --export-csv <out>  Export document table as CSV (.csv)\n");
+    printf("  --export-txt <out>  Export document to plain ASCII\n");
     printf("  --export-ftxt <out> Export document to Amiga IFF FTXT\n");
+    printf("  --import <file>     Import text/document/graphic/table via DataTypes (up to 8x)\n");
+    printf("  --import-gfx <file> Insert graphic (ILBM/PBM/PNG/BMP/GIF/PNM/TGA/DT)\n");
+    printf("  --import-table <f>  Insert table/spreadsheet (XLSX/ODS/SYLK/DIF/CSV/TSV)\n");
+    printf("  --clip-unit <0..9>  Set Amiga clipboard.device unit (default 0)\n");
     printf("  --merge <csv> <out> Perform Print Merge with CSV data file\n");
     printf("  --arexx <script>    Execute ARexx macro script\n");
     printf("  --font <path>       Load TTF/OTF/Intellifont/WB .font file (up to 8x)\n");
@@ -56,6 +65,7 @@ int main(int argc, char **argv)
     app.opts.use_winmenu = 1;
     app.opts.init_tb_tab = -1;
     app.opts.init_live_spell = -1;
+    app.opts.init_clip_unit = -1;
 
     if (argc == 0) {
         fw_plat_parse_workbench(argv, &app.opts, &app.prefs);
@@ -101,15 +111,30 @@ int main(int argc, char **argv)
                     app.opts.init_dpi_y = dv;
                 }
             }
+            else if (strcmp(a, "--clip-unit") == 0 && i + 1 < argc) {
+                int cu = atoi(argv[++i]);
+                if (cu >= 0 && cu <= 9) app.opts.init_clip_unit = cu;
+            }
             else if (strcmp(a, "--dump") == 0 && i + 1 < argc) app.opts.dump_ppm = argv[++i];
             else if (strcmp(a, "--stats") == 0) app.opts.batch_stats = 1;
             else if (strcmp(a, "--spell") == 0) app.opts.batch_spell = 1;
             else if (strcmp(a, "--export-ps") == 0 && i + 1 < argc) app.opts.export_ps = argv[++i];
             else if (strcmp(a, "--export-pdf") == 0 && i + 1 < argc) app.opts.export_pdf = argv[++i];
             else if ((strcmp(a, "--export-docx") == 0 || strcmp(a, "--save-docx") == 0) && i + 1 < argc) app.opts.export_docx = argv[++i];
+            else if ((strcmp(a, "--export-odt") == 0 || strcmp(a, "--save-odt") == 0) && i + 1 < argc) app.opts.export_odt = argv[++i];
+            else if ((strcmp(a, "--export-html") == 0 || strcmp(a, "--save-html") == 0) && i + 1 < argc) app.opts.export_html = argv[++i];
+            else if ((strcmp(a, "--export-md") == 0 || strcmp(a, "--save-md") == 0) && i + 1 < argc) app.opts.export_md = argv[++i];
+            else if ((strcmp(a, "--export-guide") == 0 || strcmp(a, "--save-guide") == 0) && i + 1 < argc) app.opts.export_guide = argv[++i];
+            else if (strcmp(a, "--export-csv") == 0 && i + 1 < argc) app.opts.export_csv = argv[++i];
             else if (strcmp(a, "--export-txt") == 0 && i + 1 < argc) app.opts.export_txt = argv[++i];
             else if ((strcmp(a, "--export-rtf") == 0 || strcmp(a, "--save-rtf") == 0) && i + 1 < argc) app.opts.export_rtf = argv[++i];
             else if (strcmp(a, "--export-ftxt") == 0 && i + 1 < argc) app.opts.export_ftxt = argv[++i];
+            else if (strcmp(a, "--import") == 0 && i + 1 < argc) {
+                if (app.opts.import_file_count < 8) app.opts.import_files[app.opts.import_file_count++] = argv[++i];
+                else i++;
+            }
+            else if (strcmp(a, "--import-gfx") == 0 && i + 1 < argc) app.opts.import_gfx = argv[++i];
+            else if (strcmp(a, "--import-table") == 0 && i + 1 < argc) app.opts.import_table = argv[++i];
             else if (strcmp(a, "--merge") == 0 && i + 2 < argc) {
                 app.opts.merge_csv = argv[++i];
                 app.opts.merge_out = argv[++i];
@@ -143,6 +168,7 @@ int main(int argc, char **argv)
     if (app.opts.init_tb_tab >= 0) app.active_tb_tab = app.opts.init_tb_tab;
     if (app.opts.init_live_spell >= 0) app.prefs.live_spell = (uint8_t)app.opts.init_live_spell;
     if (app.opts.init_check_inline) app.spell_marks_active = 1;
+    if (app.opts.init_clip_unit >= 0) app.prefs.clip_unit = (uint8_t)app.opts.init_clip_unit;
 
     if (app.opts.init_dpi_x > 0) app.prefs.screen_dpi_x = app.opts.init_dpi_x;
     if (app.opts.init_dpi_y > 0) app.prefs.screen_dpi_y = app.opts.init_dpi_y;
@@ -150,7 +176,7 @@ int main(int argc, char **argv)
     else if (app.opts.init_zoom >= 25 && app.opts.init_zoom <= 400) app.zoom_pct = app.opts.init_zoom;
 
     if (app.opts.batch_version) {
-        printf("AiWiter %s (%s) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB / TTF-OTF-IF-WBFont)\n",
+        printf("AiWiter %s (%s) - AmigaOS 3.1+ MC68060/FPU (DataTypes / IFF Clipboard / Multi-Format)\n",
                FW_VERSION, FW_DATE);
         fw_app_free(&app);
         return 0;
@@ -226,6 +252,27 @@ int main(int argc, char **argv)
 
     fw_layout_compute(&app.layout, &app.doc);
 
+    /* Apply CLI imports (DataTypes / Graphics / Tables / Documents) */
+    for (i = 0; i < app.opts.import_file_count; i++) {
+        if (!fw_import_any_file(&app, app.opts.import_files[i], 1, err, sizeof(err))) {
+            fprintf(stderr, "Import failed (%s): %s\n", app.opts.import_files[i], err);
+            rc = 10;
+        }
+    }
+    if (app.opts.import_table) {
+        if (!fw_import_table_file(&app.doc, app.opts.import_table, err, sizeof(err))) {
+            fprintf(stderr, "Table import failed (%s): %s\n", app.opts.import_table, err);
+            rc = 10;
+        }
+    }
+    if (app.opts.import_gfx) {
+        if (!fw_import_graphic_file(&app, app.opts.import_gfx, err, sizeof(err))) {
+            fprintf(stderr, "Graphic import failed (%s): %s\n", app.opts.import_gfx, err);
+            rc = 10;
+        }
+    }
+    fw_layout_compute(&app.layout, &app.doc);
+
     if (app.opts.arexx_script) {
         char sum[160] = "";
         int arc = fw_arexx_run_script(&app, app.opts.arexx_script, sum, sizeof(sum));
@@ -235,7 +282,9 @@ int main(int argc, char **argv)
     }
 
     if (app.opts.batch_stats || app.opts.batch_spell || app.opts.export_ps ||
-        app.opts.export_pdf || app.opts.export_docx ||
+        app.opts.export_pdf || app.opts.export_docx || app.opts.export_odt ||
+        app.opts.export_html || app.opts.export_md || app.opts.export_guide ||
+        app.opts.export_csv ||
         app.opts.export_txt || app.opts.export_rtf || app.opts.export_ftxt ||
         app.opts.merge_csv || app.opts.dump_ppm || app.opts.arexx_script) {
         if (app.opts.batch_stats) {
@@ -280,6 +329,31 @@ int main(int argc, char **argv)
             if (!fw_export_docx(&app.doc, app.opts.export_docx, err, sizeof(err))) {
                 fprintf(stderr, "DOCX save failed: %s\n", err); rc = 10;
             } else printf("Saved DOCX: %s\n", app.opts.export_docx);
+        }
+        if (app.opts.export_odt) {
+            if (!fw_export_odt(&app.doc, app.opts.export_odt, err, sizeof(err))) {
+                fprintf(stderr, "ODT save failed: %s\n", err); rc = 10;
+            } else printf("Saved ODT: %s\n", app.opts.export_odt);
+        }
+        if (app.opts.export_html) {
+            if (!fw_export_html(&app.doc, app.opts.export_html, err, sizeof(err))) {
+                fprintf(stderr, "HTML export failed: %s\n", err); rc = 10;
+            } else printf("Exported HTML: %s\n", app.opts.export_html);
+        }
+        if (app.opts.export_md) {
+            if (!fw_export_markdown(&app.doc, app.opts.export_md, err, sizeof(err))) {
+                fprintf(stderr, "Markdown export failed: %s\n", err); rc = 10;
+            } else printf("Exported Markdown: %s\n", app.opts.export_md);
+        }
+        if (app.opts.export_guide) {
+            if (!fw_export_amigaguide(&app.doc, app.opts.export_guide, err, sizeof(err))) {
+                fprintf(stderr, "AmigaGuide export failed: %s\n", err); rc = 10;
+            } else printf("Exported AmigaGuide: %s\n", app.opts.export_guide);
+        }
+        if (app.opts.export_csv) {
+            if (!fw_export_csv(&app.doc, app.opts.export_csv, err, sizeof(err))) {
+                fprintf(stderr, "CSV export failed: %s\n", err); rc = 10;
+            } else printf("Exported CSV: %s\n", app.opts.export_csv);
         }
         if (app.opts.export_ps) {
             if (!fw_export_ps(&app.doc, &app.layout, app.opts.export_ps, err, sizeof(err))) {

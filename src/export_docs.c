@@ -39,24 +39,6 @@ static void eb_u8(ExBuf *b, uint8_t v)
     eb_bytes(b, &v, 1);
 }
 
-static void eb_le16(ExBuf *b, uint16_t v)
-{
-    uint8_t t[2];
-    t[0] = (uint8_t)(v & 0xFFU);
-    t[1] = (uint8_t)((v >> 8) & 0xFFU);
-    eb_bytes(b, t, 2);
-}
-
-static void eb_le32(ExBuf *b, uint32_t v)
-{
-    uint8_t t[4];
-    t[0] = (uint8_t)(v & 0xFFU);
-    t[1] = (uint8_t)((v >> 8) & 0xFFU);
-    t[2] = (uint8_t)((v >> 16) & 0xFFU);
-    t[3] = (uint8_t)((v >> 24) & 0xFFU);
-    eb_bytes(b, t, 4);
-}
-
 static void eb_str(ExBuf *b, const char *s)
 {
     if (s && *s) eb_bytes(b, s, strlen(s));
@@ -200,6 +182,52 @@ static void pdf_emit_text_line(ExBuf *cs, const FwDocument *doc, const FwLayoutL
     int k = ln->start_col;
     char prev_ch = 0;
 
+    if (par->fmt.table_flags & FW_TBL_ROW) {
+        int ncols = par->fmt.tab_count > 0 ? (int)par->fmt.tab_count : 1;
+        int col_i, cstart = 0;
+        double ry = (ph_dp - ln->y_dp - ln->height_dp) / 10.0;
+        double rh = ln->height_dp / 10.0;
+        double rx0 = ln->x_dp / 10.0;
+        double rw = ((par->fmt.tab_count > 0) ? par->fmt.tabs[ncols - 1].pos_dp : ln->width_dp) / 10.0;
+        eb_str(cs, "q\n");
+        if (par->fmt.table_flags & FW_TBL_HEADER) eb_str(cs, "0.863 0.902 0.949 rg\n");
+        else if (par->fmt.table_flags & FW_TBL_ALT) eb_str(cs, "0.957 0.969 0.984 rg\n");
+        else eb_str(cs, "1 1 1 rg\n");
+        eb_printf(cs, "%.2f %.2f %.2f %.2f re f\n", rx0, ry, rw, rh);
+        eb_printf(cs, "0.55 0.62 0.70 RG 0.5 w %.2f %.2f %.2f %.2f re S\n", rx0, ry, rw, rh);
+        for (col_i = 0; col_i < ncols; col_i++) {
+            int cend = cstart;
+            int32_t cx0_dp = (col_i == 0) ? 0 : par->fmt.tabs[col_i - 1].pos_dp;
+            int32_t cx1_dp = (col_i < par->fmt.tab_count) ? par->fmt.tabs[col_i].pos_dp : ln->width_dp;
+            int32_t tw_dp, tx_dp;
+            const FwTextAttr *a;
+            while (cend < par->len && par->text[cend] != '\t') cend++;
+            a = (cstart < par->len) ? &doc->attrs.items[par->attr_ids[cstart]] : &doc->attrs.items[0];
+            if (col_i > 0) {
+                eb_printf(cs, "0.72 0.77 0.82 RG 0.4 w %.2f %.2f m %.2f %.2f l S\n",
+                          (ln->x_dp + cx0_dp) / 10.0, ry, (ln->x_dp + cx0_dp) / 10.0, ry + rh);
+            }
+            if (cend > cstart) {
+                int fidx = pdf_font_index((int)a->font_id, a->style_flags);
+                int pt = (a->size_pt >= 6 && a->size_pt <= 96) ? (int)a->size_pt : 9;
+                tw_dp = fw_measure_text_dp(doc, par, cstart, cend, page_num);
+                if (col_i < par->fmt.tab_count && par->fmt.tabs[col_i].align == FW_TAB_RIGHT)
+                    tx_dp = ln->x_dp + cx1_dp - tw_dp - 40;
+                else
+                    tx_dp = ln->x_dp + cx0_dp + 40;
+                if (tx_dp < ln->x_dp + cx0_dp + 20) tx_dp = ln->x_dp + cx0_dp + 20;
+                eb_str(cs, "BT\n");
+                pdf_set_rgb(cs, fw_color_argb(a->color_idx), 0);
+                eb_printf(cs, "/F%d %d Tf 1 0 0 1 %.2f %.2f Tm (", fidx, pt, tx_dp / 10.0, (ph_dp - base_y_dp) / 10.0);
+                pdf_append_escaped(cs, par->text + cstart, cend - cstart);
+                eb_str(cs, ") Tj\nET\n");
+            }
+            cstart = (cend < par->len) ? cend + 1 : par->len;
+        }
+        eb_str(cs, "Q\n");
+        return;
+    }
+
     if (par->fmt.align == FW_ALIGN_CENTER && ln->width_dp > line_tw) cur_x_dp += (ln->width_dp - line_tw) / 2;
     else if (par->fmt.align == FW_ALIGN_RIGHT && ln->width_dp > line_tw) cur_x_dp += ln->width_dp - line_tw;
 
@@ -221,7 +249,7 @@ static void pdf_emit_text_line(ExBuf *cs, const FwDocument *doc, const FwLayoutL
 
         if (par->text[k] == '\t') {
             int32_t rel = cur_x_dp - ln->x_dp;
-            int32_t nxt = ((rel / 360) + 1) * 360;
+            int32_t nxt = fw_layout_next_tab_dp(doc, par, ln->end_col, k, rel);
             cur_x_dp = ln->x_dp + nxt;
             prev_ch = 0;
             k++;
@@ -518,104 +546,6 @@ int fw_export_pdf(const FwDocument *doc, const FwLayout *lay, const char *path, 
     return ok;
 }
 
-/* ==================== IEEE 802.3 CRC-32 & ZIP Store Writer ==================== */
-static uint32_t fw_crc32(const uint8_t *data, size_t len)
-{
-    uint32_t crc = 0xFFFFFFFFU;
-    size_t i;
-    int bit;
-    for (i = 0; i < len; i++) {
-        crc ^= (uint32_t)data[i];
-        for (bit = 0; bit < 8; bit++) {
-            crc = (crc & 1U) ? ((crc >> 1) ^ 0xEDB88320U) : (crc >> 1);
-        }
-    }
-    return crc ^ 0xFFFFFFFFU;
-}
-
-typedef struct ZipEntry {
-    char     name[96];
-    uint32_t crc;
-    uint32_t size;
-    uint32_t local_off;
-} ZipEntry;
-
-typedef struct ZipWriter {
-    ExBuf    data;
-    ZipEntry entries[16];
-    int      count;
-} ZipWriter;
-
-static void zip_add_file(ZipWriter *zw, const char *name, const void *buf, size_t len)
-{
-    ZipEntry *ze;
-    size_t nlen = strlen(name);
-    if (zw->count >= 16) return;
-    ze = &zw->entries[zw->count++];
-    fw_strlcpy(ze->name, name, sizeof(ze->name));
-    ze->crc = fw_crc32((const uint8_t *)buf, len);
-    ze->size = (uint32_t)len;
-    ze->local_off = (uint32_t)zw->data.len;
-
-    /* Local file header (30 bytes + name) */
-    eb_le32(&zw->data, 0x04034B50U);
-    eb_le16(&zw->data, 20);   /* version needed 2.0 */
-    eb_le16(&zw->data, 0);    /* flags */
-    eb_le16(&zw->data, 0);    /* method: store */
-    eb_le16(&zw->data, 0);    /* mod time */
-    eb_le16(&zw->data, 0x5D9DU); /* mod date (2026-12-29 DOS format) */
-    eb_le32(&zw->data, ze->crc);
-    eb_le32(&zw->data, ze->size);
-    eb_le32(&zw->data, ze->size);
-    eb_le16(&zw->data, (uint16_t)nlen);
-    eb_le16(&zw->data, 0);    /* extra len */
-    eb_bytes(&zw->data, name, nlen);
-    eb_bytes(&zw->data, buf, len);
-}
-
-static int zip_finish(ZipWriter *zw, const char *path, char *err, size_t errcap)
-{
-    uint32_t cd_off = (uint32_t)zw->data.len;
-    uint32_t cd_size;
-    int i, ok;
-    for (i = 0; i < zw->count; i++) {
-        const ZipEntry *ze = &zw->entries[i];
-        size_t nlen = strlen(ze->name);
-        eb_le32(&zw->data, 0x02014B50U);
-        eb_le16(&zw->data, 20);
-        eb_le16(&zw->data, 20);
-        eb_le16(&zw->data, 0);
-        eb_le16(&zw->data, 0);
-        eb_le16(&zw->data, 0);
-        eb_le16(&zw->data, 0x5D9DU);
-        eb_le32(&zw->data, ze->crc);
-        eb_le32(&zw->data, ze->size);
-        eb_le32(&zw->data, ze->size);
-        eb_le16(&zw->data, (uint16_t)nlen);
-        eb_le16(&zw->data, 0);
-        eb_le16(&zw->data, 0);
-        eb_le16(&zw->data, 0);
-        eb_le16(&zw->data, 0);
-        eb_le32(&zw->data, 0);
-        eb_le32(&zw->data, ze->local_off);
-        eb_bytes(&zw->data, ze->name, nlen);
-    }
-    cd_size = (uint32_t)zw->data.len - cd_off;
-    /* End of central directory record */
-    eb_le32(&zw->data, 0x06054B50U);
-    eb_le16(&zw->data, 0);
-    eb_le16(&zw->data, 0);
-    eb_le16(&zw->data, (uint16_t)zw->count);
-    eb_le16(&zw->data, (uint16_t)zw->count);
-    eb_le32(&zw->data, cd_size);
-    eb_le32(&zw->data, cd_off);
-    eb_le16(&zw->data, 0);
-
-    ok = write_buf_to_file(path, &zw->data, err, errcap);
-    eb_free(&zw->data);
-    return ok;
-}
-
 /* ==================== Word .docx (OOXML) Writer ==================== */
 static void xml_append_escaped(ExBuf *b, const char *s, int len)
 {
@@ -801,7 +731,7 @@ int fw_export_docx(const FwDocument *doc, const char *path, char *err, size_t er
         "<w:rPr><w:rFonts w:ascii=\"Liberation Serif\" w:hAnsi=\"Liberation Serif\"/><w:sz w:val=\"24\"/></w:rPr>"
         "</w:style></w:styles>";
 
-    ZipWriter zw;
+    FwZipWriter zw;
     ExBuf core, hdr, ftr, body;
     const FwPageSetup *s = &doc->setup;
     int32_t pw_dp = s->landscape ? s->page_h : s->page_w;
@@ -809,7 +739,7 @@ int fw_export_docx(const FwDocument *doc, const char *path, char *err, size_t er
     int p;
 
     if (!doc || !path) return 0;
-    memset(&zw, 0, sizeof(zw));
+    fw_zipw_init(&zw);
     memset(&core, 0, sizeof(core));
     memset(&hdr, 0, sizeof(hdr));
     memset(&ftr, 0, sizeof(ftr));
@@ -838,8 +768,63 @@ int fw_export_docx(const FwDocument *doc, const char *path, char *err, size_t er
     eb_str(&body, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
                   "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" "
                   "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>");
-    for (p = 0; p < doc->secs[FW_SEC_BODY].count; p++) {
-        docx_emit_para(&body, doc, &doc->secs[FW_SEC_BODY].paras[p], 0);
+    p = 0;
+    while (p < doc->secs[FW_SEC_BODY].count) {
+        const FwParagraph *par = &doc->secs[FW_SEC_BODY].paras[p];
+        if (par->fmt.table_flags & FW_TBL_ROW) {
+            int ncols = par->fmt.tab_count > 0 ? (int)par->fmt.tab_count : 1;
+            int ci;
+            eb_str(&body, "<w:tbl><w:tblPr><w:tblBorders>"
+                          "<w:top w:val=\"single\" w:sz=\"4\" w:color=\"8898AA\"/>"
+                          "<w:left w:val=\"single\" w:sz=\"4\" w:color=\"8898AA\"/>"
+                          "<w:bottom w:val=\"single\" w:sz=\"4\" w:color=\"8898AA\"/>"
+                          "<w:right w:val=\"single\" w:sz=\"4\" w:color=\"8898AA\"/>"
+                          "<w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"B8C4D0\"/>"
+                          "<w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"B8C4D0\"/>"
+                          "</w:tblBorders></w:tblPr><w:tblGrid>");
+            for (ci = 0; ci < ncols; ci++) {
+                int32_t x0 = (ci == 0) ? 0 : par->fmt.tabs[ci - 1].pos_dp;
+                int32_t x1 = (ci < par->fmt.tab_count) ? par->fmt.tabs[ci].pos_dp : (x0 + 720);
+                eb_printf(&body, "<w:gridCol w:w=\"%d\"/>", (int)((x1 - x0) * 2));
+            }
+            eb_str(&body, "</w:tblGrid>");
+            while (p < doc->secs[FW_SEC_BODY].count &&
+                   (doc->secs[FW_SEC_BODY].paras[p].fmt.table_flags & FW_TBL_ROW)) {
+                const FwParagraph *rp = &doc->secs[FW_SEC_BODY].paras[p];
+                int cstart = 0, col_i = 0;
+                int is_hdr = (rp->fmt.table_flags & FW_TBL_HEADER) != 0;
+                int is_alt = (rp->fmt.table_flags & FW_TBL_ALT) != 0;
+                eb_str(&body, "<w:tr>");
+                while (cstart <= rp->len) {
+                    int cend = cstart;
+                    int32_t x0 = (col_i == 0) ? 0 : (col_i - 1 < rp->fmt.tab_count ? rp->fmt.tabs[col_i - 1].pos_dp : 0);
+                    int32_t x1 = (col_i < rp->fmt.tab_count) ? rp->fmt.tabs[col_i].pos_dp : (x0 + 720);
+                    int is_r = (col_i < rp->fmt.tab_count && rp->fmt.tabs[col_i].align == FW_TAB_RIGHT);
+                    while (cend < rp->len && rp->text[cend] != '\t') cend++;
+                    eb_printf(&body, "<w:tc><w:tcPr><w:tcW w:w=\"%d\" w:type=\"dxa\"/>", (int)((x1 - x0) * 2));
+                    if (is_hdr) eb_str(&body, "<w:shd w:val=\"clear\" w:fill=\"DCE6F2\"/>");
+                    else if (is_alt) eb_str(&body, "<w:shd w:val=\"clear\" w:fill=\"F4F7FB\"/>");
+                    eb_printf(&body, "</w:tcPr><w:p><w:pPr><w:jc w:val=\"%s\"/></w:pPr>", is_r ? "right" : "left");
+                    if (cend > cstart) {
+                        eb_str(&body, "<w:r>");
+                        docx_emit_rpr(&body, &doc->attrs.items[rp->attr_ids[cstart]]);
+                        eb_str(&body, "<w:t xml:space=\"preserve\">");
+                        xml_append_escaped(&body, rp->text + cstart, cend - cstart);
+                        eb_str(&body, "</w:t></w:r>");
+                    }
+                    eb_str(&body, "</w:p></w:tc>");
+                    if (cend >= rp->len) break;
+                    cstart = cend + 1;
+                    col_i++;
+                }
+                eb_str(&body, "</w:tr>");
+                p++;
+            }
+            eb_str(&body, "</w:tbl>");
+        } else {
+            docx_emit_para(&body, doc, par, 0);
+            p++;
+        }
     }
     eb_printf(&body, "<w:sectPr>"
                      "<w:headerReference w:type=\"default\" r:id=\"rId2\"/>"
@@ -856,18 +841,18 @@ int fw_export_docx(const FwDocument *doc, const char *path, char *err, size_t er
     }
     eb_str(&body, "</w:sectPr></w:body></w:document>");
 
-    zip_add_file(&zw, "[Content_Types].xml",          k_content_types, strlen(k_content_types));
-    zip_add_file(&zw, "_rels/.rels",                  k_root_rels,     strlen(k_root_rels));
-    zip_add_file(&zw, "docProps/core.xml",            core.data,       core.len);
-    zip_add_file(&zw, "docProps/app.xml",             k_app_xml,       strlen(k_app_xml));
-    zip_add_file(&zw, "word/_rels/document.xml.rels", k_doc_rels,      strlen(k_doc_rels));
-    zip_add_file(&zw, "word/styles.xml",              k_styles_xml,    strlen(k_styles_xml));
-    zip_add_file(&zw, "word/header1.xml",             hdr.data,        hdr.len);
-    zip_add_file(&zw, "word/footer1.xml",             ftr.data,        ftr.len);
-    zip_add_file(&zw, "word/document.xml",            body.data,       body.len);
+    fw_zipw_add(&zw, "[Content_Types].xml",          k_content_types, strlen(k_content_types));
+    fw_zipw_add(&zw, "_rels/.rels",                  k_root_rels,     strlen(k_root_rels));
+    fw_zipw_add(&zw, "docProps/core.xml",            core.data,       core.len);
+    fw_zipw_add(&zw, "docProps/app.xml",             k_app_xml,       strlen(k_app_xml));
+    fw_zipw_add(&zw, "word/_rels/document.xml.rels", k_doc_rels,      strlen(k_doc_rels));
+    fw_zipw_add(&zw, "word/styles.xml",              k_styles_xml,    strlen(k_styles_xml));
+    fw_zipw_add(&zw, "word/header1.xml",             hdr.data,        hdr.len);
+    fw_zipw_add(&zw, "word/footer1.xml",             ftr.data,        ftr.len);
+    fw_zipw_add(&zw, "word/document.xml",            body.data,       body.len);
 
     eb_free(&core); eb_free(&hdr); eb_free(&ftr); eb_free(&body);
-    return zip_finish(&zw, path, err, errcap);
+    return fw_zipw_finish(&zw, path, err, errcap);
 }
 
 /* ==================== Enhanced Rich Text Format (.rtf) Writer ==================== */
@@ -1009,7 +994,35 @@ int fw_export_rtf(const FwDocument *doc, const char *path, char *err, size_t err
     }
 
     for (p = 0; p < doc->secs[FW_SEC_BODY].count; p++) {
-        rtf_emit_para(fp, doc, &doc->secs[FW_SEC_BODY].paras[p], 0);
+        const FwParagraph *par = &doc->secs[FW_SEC_BODY].paras[p];
+        if (par->fmt.table_flags & FW_TBL_ROW) {
+            int ncols = par->fmt.tab_count > 0 ? (int)par->fmt.tab_count : 1;
+            int ci2, cstart = 0;
+            fputs("\\trowd\\trgaph60", fp);
+            for (ci2 = 0; ci2 < ncols; ci2++) {
+                int32_t x1 = (ci2 < par->fmt.tab_count) ? par->fmt.tabs[ci2].pos_dp : ((ci2 + 1) * 1440);
+                fprintf(fp, "\\cellx%d", (int)(x1 * 2));
+            }
+            fputs("\\pard\\intbl ", fp);
+            while (cstart <= par->len) {
+                int cend = cstart;
+                while (cend < par->len && par->text[cend] != '\t') cend++;
+                if (cend > cstart) {
+                    const FwTextAttr *a = &doc->attrs.items[par->attr_ids[cstart]];
+                    fprintf(fp, "{\\f%d\\fs%d\\cf%d%s ",
+                            (int)a->font_id, (int)a->size_pt * 2, (int)(a->color_idx + 1),
+                            (a->style_flags & FW_STYLE_BOLD) ? "\\b" : "");
+                    rtf_emit_escaped(fp, par->text + cstart, cend - cstart);
+                    fputs("}", fp);
+                }
+                fputs("\\cell ", fp);
+                if (cend >= par->len) break;
+                cstart = cend + 1;
+            }
+            fputs("\\row\n", fp);
+        } else {
+            rtf_emit_para(fp, doc, par, 0);
+        }
     }
     fputs("}\n", fp);
     fclose(fp);
@@ -1027,10 +1040,36 @@ int fw_save_document_auto(FwDocument *doc, const FwLayout *lay, const char *path
         if (ok) { fw_strlcpy(doc->filename, path, sizeof(doc->filename)); doc->modified = 0; }
         return ok;
     }
+    if (ends_with_ext_ci(path, ".odt")) {
+        ok = fw_export_odt(doc, path, err, errcap);
+        if (ok) { fw_strlcpy(doc->filename, path, sizeof(doc->filename)); doc->modified = 0; }
+        return ok;
+    }
     if (ends_with_ext_ci(path, ".rtf")) {
         ok = fw_export_rtf(doc, path, err, errcap);
         if (ok) { fw_strlcpy(doc->filename, path, sizeof(doc->filename)); doc->modified = 0; }
         return ok;
+    }
+    if (ends_with_ext_ci(path, ".html") || ends_with_ext_ci(path, ".htm")) {
+        ok = fw_export_html(doc, path, err, errcap);
+        if (ok) { fw_strlcpy(doc->filename, path, sizeof(doc->filename)); doc->modified = 0; }
+        return ok;
+    }
+    if (ends_with_ext_ci(path, ".md") || ends_with_ext_ci(path, ".markdown")) {
+        ok = fw_export_markdown(doc, path, err, errcap);
+        if (ok) { fw_strlcpy(doc->filename, path, sizeof(doc->filename)); doc->modified = 0; }
+        return ok;
+    }
+    if (ends_with_ext_ci(path, ".guide")) {
+        ok = fw_export_amigaguide(doc, path, err, errcap);
+        if (ok) { fw_strlcpy(doc->filename, path, sizeof(doc->filename)); doc->modified = 0; }
+        return ok;
+    }
+    if (ends_with_ext_ci(path, ".csv")) {
+        return fw_export_csv(doc, path, err, errcap);
+    }
+    if (ends_with_ext_ci(path, ".ps")) {
+        return fw_export_ps(doc, lay, path, err, errcap);
     }
     if (ends_with_ext_ci(path, ".pdf")) {
         return fw_export_pdf(doc, lay, path, err, errcap);

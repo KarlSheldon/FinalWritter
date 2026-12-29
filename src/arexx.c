@@ -109,6 +109,73 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         if (!arg[0]) return 20;
         return fw_export_rtf(&app->doc, arg, err, sizeof(err)) ? 0 : 10;
     }
+    if (fw_strcasecmp(cmd, "EXPORTODT") == 0 || fw_strcasecmp(cmd, "SAVEODT") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        return fw_export_odt(&app->doc, arg, err, sizeof(err)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "EXPORTHTML") == 0 || fw_strcasecmp(cmd, "SAVEHTML") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        return fw_export_html(&app->doc, arg, err, sizeof(err)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "EXPORTMD") == 0 || fw_strcasecmp(cmd, "SAVEMD") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        return fw_export_markdown(&app->doc, arg, err, sizeof(err)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "EXPORTGUIDE") == 0 || fw_strcasecmp(cmd, "SAVEGUIDE") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        return fw_export_amigaguide(&app->doc, arg, err, sizeof(err)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "EXPORTCSV") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        return fw_export_csv(&app->doc, arg, err, sizeof(err)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "IMPORT") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        if (!fw_import_any_file(app, arg, 1, err, sizeof(err))) {
+            if (reply && reply_cap) fw_strlcpy(reply, err, reply_cap);
+            return 10;
+        }
+        fw_layout_compute(&app->layout, &app->doc);
+        fw_ui_sync_chrome(app);
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "IMPORTTEXT") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        if (!fw_import_text_at_cursor(&app->doc, arg, err, sizeof(err))) {
+            if (reply && reply_cap) fw_strlcpy(reply, err, reply_cap);
+            return 10;
+        }
+        fw_layout_compute(&app->layout, &app->doc);
+        app->dirty_render = 1;
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "IMPORTGFX") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        if (!fw_import_graphic_file(app, arg, err, sizeof(err))) {
+            if (reply && reply_cap) fw_strlcpy(reply, err, reply_cap);
+            return 10;
+        }
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "IMPORTTABLE") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        if (!fw_import_table_file(&app->doc, arg, err, sizeof(err))) {
+            if (reply && reply_cap) fw_strlcpy(reply, err, reply_cap);
+            return 10;
+        }
+        fw_layout_compute(&app->layout, &app->doc);
+        app->dirty_render = 1;
+        return 0;
+    }
     if (fw_strcasecmp(cmd, "TYPE") == 0) {
         strip_quotes(arg);
         fw_doc_insert_text(&app->doc, arg);
@@ -126,6 +193,41 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
     if (fw_strcasecmp(cmd, "CUT") == 0) { fw_exec_command(app, FW_CMD_CUT); return 0; }
     if (fw_strcasecmp(cmd, "COPY") == 0) { fw_exec_command(app, FW_CMD_COPY); return 0; }
     if (fw_strcasecmp(cmd, "PASTE") == 0) { fw_exec_command(app, FW_CMD_PASTE); return 0; }
+    if (fw_strcasecmp(cmd, "PASTEPLAIN") == 0) { fw_exec_command(app, FW_CMD_PASTE_PLAIN); return 0; }
+    if (fw_strcasecmp(cmd, "CLIPUNIT") == 0) {
+        int u = atoi(arg);
+        if (u < 0 || u > 9) return 20;
+        app->prefs.clip_unit = (uint8_t)u;
+        if (reply && reply_cap) snprintf(reply, reply_cap, "UNIT %d", u);
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "CLIPCOPYTEXT") == 0) {
+        strip_quotes(arg);
+        return fw_clip_set_text(app, arg) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "CLIPGETTEXT") == 0) {
+        if (reply && reply_cap) fw_clip_get_text(app, reply, reply_cap);
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "CLIPIMPORT") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        if (!fw_clip_import_file(app, arg, err, sizeof(err))) {
+            if (reply && reply_cap) fw_strlcpy(reply, err, reply_cap);
+            return 10;
+        }
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "CLIPEXPORT") == 0) {
+        strip_quotes(arg);
+        if (!arg[0]) return 20;
+        if (!fw_clip_export_file(app, arg, err, sizeof(err))) {
+            if (reply && reply_cap) fw_strlcpy(reply, err, reply_cap);
+            return 10;
+        }
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "CLIPCLEAR") == 0) { fw_exec_command(app, FW_CMD_CLIP_CLEAR); return 0; }
     if (fw_strcasecmp(cmd, "SELECTALL") == 0) { fw_exec_command(app, FW_CMD_SELECT_ALL); return 0; }
     if (fw_strcasecmp(cmd, "INSERTDATE") == 0) { fw_exec_command(app, FW_CMD_INSERT_DATE); return 0; }
     if (fw_strcasecmp(cmd, "INSERTTIME") == 0) { fw_exec_command(app, FW_CMD_INSERT_TIME); return 0; }

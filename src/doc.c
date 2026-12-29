@@ -157,6 +157,7 @@ void fw_default_prefs(FwPrefs *p)
     p->ascii_wrap_cols = 72;
     p->screen_dpi_x    = 72;
     p->screen_dpi_y    = 72;
+    p->clip_unit       = 0;
     fw_strlcpy(p->doc_drawer, "Documents", sizeof(p->doc_drawer));
     fw_strlcpy(p->gfx_drawer, "ClipArt", sizeof(p->gfx_drawer));
     fw_strlcpy(p->macro_drawer, "ARexx", sizeof(p->macro_drawer));
@@ -329,9 +330,17 @@ void fw_doc_free(FwDocument *doc)
     doc->gfx_cap = 0;
     free(doc->clip_text);
     free(doc->clip_attrs);
+    free(doc->clip_attr_defs);
+    free(doc->clip_gfx.ilbm_raw);
+    free(doc->clip_gfx.argb);
     doc->clip_text = NULL;
     doc->clip_attrs = NULL;
+    doc->clip_attr_defs = NULL;
+    doc->clip_attr_count = 0;
     doc->clip_len = 0;
+    memset(&doc->clip_gfx, 0, sizeof(doc->clip_gfx));
+    doc->has_clip_gfx = 0;
+    doc->clip_last_hash = 0;
     for (i = 0; i < FW_MAX_UNDO; i++) free_undo_entry(&doc->undo[i]);
     doc->undo_count = 0;
     doc->undo_top = 0;
@@ -340,12 +349,40 @@ void fw_doc_free(FwDocument *doc)
 void fw_doc_clear(FwDocument *doc)
 {
     char saved_date[32], saved_time[32];
+    char *saved_ct = doc->clip_text;
+    uint8_t *saved_ca = doc->clip_attrs;
+    FwTextAttr *saved_cad = doc->clip_attr_defs;
+    int saved_cac = doc->clip_attr_count;
+    int saved_clen = doc->clip_len;
+    FwGraphic saved_cgfx = doc->clip_gfx;
+    int saved_has_cgfx = doc->has_clip_gfx;
+    uint32_t saved_chash = doc->clip_last_hash;
+
+    /* Detach clipboard buffers before freeing document so clipboard survives New/Open */
+    doc->clip_text = NULL;
+    doc->clip_attrs = NULL;
+    doc->clip_attr_defs = NULL;
+    doc->clip_attr_count = 0;
+    doc->clip_len = 0;
+    memset(&doc->clip_gfx, 0, sizeof(doc->clip_gfx));
+    doc->has_clip_gfx = 0;
+    doc->clip_last_hash = 0;
+
     fw_strlcpy(saved_date, doc->date_str, sizeof(saved_date));
     fw_strlcpy(saved_time, doc->time_str, sizeof(saved_time));
     fw_doc_free(doc);
     fw_doc_init(doc);
     fw_strlcpy(doc->date_str, saved_date, sizeof(doc->date_str));
     fw_strlcpy(doc->time_str, saved_time, sizeof(doc->time_str));
+
+    doc->clip_text = saved_ct;
+    doc->clip_attrs = saved_ca;
+    doc->clip_attr_defs = saved_cad;
+    doc->clip_attr_count = saved_cac;
+    doc->clip_len = saved_clen;
+    doc->clip_gfx = saved_cgfx;
+    doc->has_clip_gfx = saved_has_cgfx;
+    doc->clip_last_hash = saved_chash;
 }
 
 FwParagraph *fw_sec_add_para(FwSection *sec, int at_idx, const FwParaFmt *fmt)
@@ -754,9 +791,16 @@ void fw_doc_copy(FwDocument *doc)
     }
     free(doc->clip_text);
     free(doc->clip_attrs);
+    free(doc->clip_attr_defs);
     doc->clip_text = (char *)malloc((size_t)total + 1);
     doc->clip_attrs = (uint8_t *)malloc((size_t)total + 1);
+    doc->clip_attr_defs = (FwTextAttr *)malloc((size_t)(doc->attrs.count > 0 ? doc->attrs.count : 1) * sizeof(FwTextAttr));
+    doc->clip_attr_count = 0;
     if (!doc->clip_text || !doc->clip_attrs) { doc->clip_len = 0; return; }
+    if (doc->clip_attr_defs && doc->attrs.count > 0) {
+        memcpy(doc->clip_attr_defs, doc->attrs.items, (size_t)doc->attrs.count * sizeof(FwTextAttr));
+        doc->clip_attr_count = doc->attrs.count;
+    }
     for (p = p0; p <= p1; p++) {
         int s = (p == p0) ? c0 : 0;
         int e = (p == p1) ? c1 : sec->paras[p].len;
@@ -787,19 +831,37 @@ void fw_doc_cut(FwDocument *doc)
 void fw_doc_paste(FwDocument *doc)
 {
     int i, run_start;
+    uint8_t remap[FW_MAX_ATTRS];
     if (!doc->clip_text || doc->clip_len <= 0) return;
     clamp_cursor(doc);
     fw_doc_push_undo(doc);
     if (doc->sel_active) fw_doc_delete_selection(doc);
+    for (i = 0; i < FW_MAX_ATTRS; i++) remap[i] = (uint8_t)i;
+    if (doc->clip_attr_defs && doc->clip_attr_count > 0) {
+        int lim = doc->clip_attr_count < FW_MAX_ATTRS ? doc->clip_attr_count : FW_MAX_ATTRS;
+        for (i = 0; i < lim; i++) {
+            remap[i] = (uint8_t)fw_attr_intern(&doc->attrs, &doc->clip_attr_defs[i]);
+        }
+    }
     run_start = 0;
     for (i = 0; i <= doc->clip_len; i++) {
         if (i == doc->clip_len || doc->clip_text[i] == '\n') {
             int n = i - run_start;
             if (n > 0) {
                 FwSection *sec = &doc->secs[doc->active_sec];
-                fw_para_insert_bytes(&sec->paras[doc->cur_para], doc->cur_col,
-                                     doc->clip_text + run_start,
-                                     doc->clip_attrs + run_start, n);
+                uint8_t *ma = (uint8_t *)malloc((size_t)n);
+                if (ma && doc->clip_attrs) {
+                    int k;
+                    for (k = 0; k < n; k++) ma[k] = remap[doc->clip_attrs[run_start + k]];
+                    fw_para_insert_bytes(&sec->paras[doc->cur_para], doc->cur_col,
+                                         doc->clip_text + run_start, ma, n);
+                    free(ma);
+                } else {
+                    free(ma);
+                    fw_para_insert_bytes(&sec->paras[doc->cur_para], doc->cur_col,
+                                         doc->clip_text + run_start,
+                                         doc->clip_attrs + run_start, n);
+                }
                 doc->cur_col += n;
             }
             if (i < doc->clip_len && doc->clip_text[i] == '\n') {
@@ -820,6 +882,74 @@ void fw_doc_paste(FwDocument *doc)
         }
     }
     doc->modified = 1;
+}
+
+void fw_doc_append_from_doc(FwDocument *dst, const FwDocument *src)
+{
+    const FwSection *ssec;
+    FwSection *dsec;
+    uint8_t remap[FW_MAX_ATTRS];
+    int i, p;
+    if (!dst || !src) return;
+    ssec = &src->secs[FW_SEC_BODY];
+    dsec = &dst->secs[dst->active_sec];
+    clamp_cursor(dst);
+    fw_doc_push_undo(dst);
+    if (dst->sel_active) fw_doc_delete_selection(dst);
+
+    for (i = 0; i < FW_MAX_ATTRS; i++) remap[i] = 0;
+    for (i = 0; i < src->attrs.count && i < FW_MAX_ATTRS; i++) {
+        remap[i] = (uint8_t)fw_attr_intern(&dst->attrs, &src->attrs.items[i]);
+    }
+
+    for (p = 0; p < ssec->count; p++) {
+        const FwParagraph *sp = &ssec->paras[p];
+        FwParagraph *dp;
+        uint8_t *ma = NULL;
+        if (p == 0 && dsec->paras[dst->cur_para].len == 0 && dst->cur_col == 0) {
+            dp = &dsec->paras[dst->cur_para];
+            dp->fmt = sp->fmt;
+        } else {
+            dp = fw_sec_add_para(dsec, dst->cur_para + 1, &sp->fmt);
+            if (!dp) break;
+            dst->cur_para++;
+            dst->cur_col = 0;
+        }
+        if (sp->len > 0) {
+            ma = (uint8_t *)malloc((size_t)sp->len);
+            if (ma) {
+                int k;
+                for (k = 0; k < sp->len; k++) ma[k] = remap[sp->attr_ids[k]];
+                fw_para_insert_bytes(dp, 0, sp->text, ma, sp->len);
+                free(ma);
+            } else {
+                fw_para_insert_bytes(dp, 0, sp->text, sp->attr_ids, sp->len);
+            }
+            dst->cur_col = dp->len;
+        }
+    }
+
+    for (i = 0; i < src->gfx_count; i++) {
+        FwGraphic g = src->gfx[i];
+        if (g.ilbm_raw && g.ilbm_raw_len > 0) {
+            uint8_t *cp = (uint8_t *)malloc(g.ilbm_raw_len);
+            if (cp) memcpy(cp, g.ilbm_raw, g.ilbm_raw_len);
+            g.ilbm_raw = cp;
+        } else {
+            g.ilbm_raw = NULL;
+            g.ilbm_raw_len = 0;
+        }
+        if (g.argb && g.img_w > 0 && g.img_h > 0) {
+            size_t nb = (size_t)g.img_w * (size_t)g.img_h * sizeof(uint32_t);
+            uint32_t *cp = (uint32_t *)malloc(nb);
+            if (cp) memcpy(cp, g.argb, nb);
+            g.argb = cp;
+        } else {
+            g.argb = NULL;
+        }
+        fw_doc_add_graphic(dst, &g);
+    }
+    dst->modified = 1;
 }
 
 static void merge_attr(FwTextAttr *dst, const FwTextAttr *src, int mask)

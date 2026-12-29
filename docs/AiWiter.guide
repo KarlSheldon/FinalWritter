@@ -53,20 +53,30 @@ UK English Inline Spell Checker (Dictionaries/English_UK.dict, 72,804 words):
   * Dictionary licence: Dictionaries/DICT_LICENSE.txt
 @endnode
 
-@node "Formats" "File Formats & Printing"
-  * IFF FORM SWRT (.fw)   : Native big-endian format (incl. FONT chunk)
-  * PDF 1.4 (.pdf)        : Vector shapes, Base-14 fonts, RGB images, xref
-  * Word OOXML (.docx)    : Pure C99 ZIP store (9 validated OOXML parts)
-  * Enhanced RTF (.rtf)   : fonttbl, colortbl, headers/footers, page setup
+@node "Formats" "File Formats, DataTypes & Clipboard"
+  * IFF FORM SWRT (.fw)   : Native big-endian format (FONT + table_flags)
+  * Word OOXML (.docx)    : Load (Store/DEFLATE) & Save (9 OOXML parts + tables)
+  * OpenDocument (.odt)   : Load & Save (content.xml, styles, tables)
+  * Enhanced RTF (.rtf)   : Load & Save (fonttbl, colortbl, headers, tables)
+  * HTML5 (.html/.htm)    : Load & Save (inline CSS + <table>)
+  * Markdown (.md)        : Load & Save (GFM pipe tables)
+  * AmigaGuide (.guide)   : Load & Save
+  * PDF 1.4 (.pdf)        : Vector shapes, Base-14 fonts, tables, RGB images
+  * IFF FORM FTXT (.ftxt) : Amiga formatted text (incl. ANSI SGR import)
+  * Plain ASCII (.txt)    : Configurable word-wrap export & import
+  * PostScript Level 2    : Fonts, vector shapes, tables & grayscale ILBM
+  * CSV (.csv) / Merge    : Table export & CSV form-letter Print Merge
+  * Graphics / DataTypes  : IFF ILBM/PBM, PNG, BMP, GIF, PNM, TGA +
+                            datatypes.library (GID_PICTURE / GID_TEXT)
+  * Tables / Spreadsheets : XLSX, ODS, SYLK (.slk), DIF (.dif), CSV, TSV
+  * Full IFF Clipboard    : iffparse.library units 0-9 (FTXT+AWRT, ILBM,
+                            DTST_CLIPBOARD, Paste Plain Text)
   * Fonts                 : TrueType (.ttf/.ttc), OpenType CFF (.otf),
                             Intellifont (.otag/.type + bullet.library v39+),
                             Intuition / Workbench (.font + diskfont.library
                             + ASL FontRequester + WBHelvetica/WBTimes/WBTopaz)
-  * IFF FORM ILBM (.iff)  : Embedded planar/ByteRun1/24-bit graphics
-  * IFF FORM FTXT (.ftxt) : Amiga formatted text exchange
-  * Plain ASCII (.txt)    : Configurable word-wrap export
-  * PostScript Level 2    : Fonts, vector shapes & grayscale ILBM
-  * CSV Print Merge       : Form letters from CSV data files
+  * Sample Assets         : Documents/ImportShowcase.fw, BudgetQ4.*,
+                            ClipArt/AmigaChart.png, AmigaBadge.bmp, AmigaStar.gif
 @endnode
 
 @node "ARexx" "ARexx Scripting"
@@ -74,9 +84,12 @@ Execute macro scripts via the ARexx menu (AMacro_1 .. AMacro_5, Other...)
 or from CLI via: AiWiter --arexx ARexx/AMacro_3.rexx doc.fw
 
 Supported commands:
-  NEW, OPEN, SAVE, SAVEAS, EXPORTPDF, EXPORTDOCX/SAVEDOCX,
-  EXPORTRTF/SAVERTF, EXPORTASCII, EXPORTPS, PRINT, TYPE, NEWLINE,
-  DELETE, CUT, COPY, PASTE, SELECTALL, OPENFONT, WBFONT <name> [size],
+  NEW, OPEN, SAVE, SAVEAS, EXPORTPDF, EXPORTDOCX/SAVEDOCX, EXPORTODT/SAVEODT,
+  EXPORTRTF/SAVERTF, EXPORTHTML/SAVEHTML, EXPORTMD/SAVEMD,
+  EXPORTGUIDE/SAVEGUIDE, EXPORTCSV, EXPORTASCII, EXPORTPS,
+  IMPORT, IMPORTTEXT, IMPORTGFX, IMPORTTABLE, PRINT, TYPE, NEWLINE, DELETE,
+  CUT, COPY, PASTE, PASTEPLAIN, CLIPUNIT [0..9], CLIPCOPYTEXT, CLIPGETTEXT,
+  CLIPIMPORT, CLIPEXPORT, CLIPCLEAR, SELECTALL, OPENFONT, WBFONT <name> [sz],
   FONT, FONTSIZE, STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT,
   GOTOPAGE, VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y],
   TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>,
@@ -87,8 +100,8 @@ Supported commands:
 
 @node "Keys" "Cursor & Keyboard Shortcuts"
 Right-Amiga shortcuts:
-  N=New  O=Open  S=Save  W=Save As  P=Print  Q=Quit  Z=Undo
-  X=Cut  C=Copy  V=Paste A=Sel All  B=Bold   I=Italic U=Under
+  N=New  O=Open  E=Import  T=Import Table  S=Save  W=Save As  P=Print  Q=Quit
+  Z=Undo X=Cut   C=Copy    V=Paste  A=Sel All  B=Bold  I=Italic  U=Under
   F=Find R=Replace L=PageBreak G=GoToPage J=Front K=Back
   0=Copy Ruler  1=Paste Ruler  3=Date  5=Time  7=Page#
   ==Open Font   -=WB Font      [=Speller      ]=Thesaurus
@@ -103,15 +116,17 @@ Cursor movement:
   -WB | -CL | -CN | --rtg | --aga | --width N | --height N | --no-toolbar
   --hide-action-bar | --hide-format-bar | --hide-draw-bar
   --tabbed-toolbars | --toolbar-tab <action|format|draw>
-  --live-spell | --manual-spell | --check-inline
+  --live-spell | --manual-spell | --check-inline | --clip-unit <0..9>
   --zoom <25..400|fit-width|fit-page> | --dpi <36..288>
   --font path | --wb-font name[:sz] | --list-fonts | --dump out.ppm
-  --stats | --spell | --export-pdf | --export-docx | --save-docx
-  --export-rtf | --save-rtf | --export-ps | --export-txt | --export-ftxt
-  --merge csv out | --arexx script
+  --import file | --import-gfx image | --import-table sheet
+  --stats | --spell | --export-pdf | --export-docx | --export-odt
+  --export-rtf | --export-html | --export-md | --export-guide | --export-csv
+  --export-ps | --export-txt | --export-ftxt | --merge csv out | --arexx script
 
 Workbench ToolTypes:
   SCREEN, WIDTH, HEIGHT, ZOOM=25..400|FITWIDTH|FITPAGE, DPI=36..288,
-  TOOLBAR, ACTIONBAR, FORMATBAR, DRAWBAR, TABBEDBARS, LIVESPELL, WINMENU,
-  DOCDRAWER, GFXDRAWER, MACRODRAWER, FONTDRAWER=Fonts, MAKEBACKUP, STACK=262144.
+  TOOLBAR, ACTIONBAR, FORMATBAR, DRAWBAR, TABBEDBARS, LIVESPELL, CLIPUNIT=0..9,
+  WINMENU, DOCDRAWER, GFXDRAWER, MACRODRAWER, FONTDRAWER=Fonts,
+  MAKEBACKUP, STACK=262144.
 @endnode

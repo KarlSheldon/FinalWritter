@@ -100,6 +100,37 @@ static int find_tab_stop(const FwParaFmt *fmt, int32_t cur_x_dp, int32_t *out_po
     }
 }
 
+int32_t fw_layout_next_tab_dp(const FwDocument *doc, const FwParagraph *p, int end_col, int tab_idx, int32_t cur_x_dp)
+{
+    int32_t nxt = cur_x_dp + 360;
+    uint8_t al = FW_TAB_LEFT;
+    if (!doc || !p) return nxt;
+    find_tab_stop(&p->fmt, cur_x_dp, &nxt, &al);
+    if (al == FW_TAB_LEFT || tab_idx < 0 || tab_idx >= end_col) {
+        return nxt;
+    }
+    {
+        int k = tab_idx + 1;
+        int32_t seg_w = 0, dec_w = 0;
+        int saw_dot = 0;
+        char sprev = 0;
+        while (k < end_col && p->text[k] != '\t') {
+            const FwTextAttr *ka = &doc->attrs.items[p->attr_ids[k]];
+            int32_t cw = fw_measure_char_dp(ka, p->text[k]);
+            if (sprev && p->attr_ids[k] == p->attr_ids[k - 1]) cw += fw_fonts_kern_dp(ka, sprev, p->text[k]);
+            seg_w += cw;
+            if (!saw_dot && p->text[k] == '.') saw_dot = 1;
+            if (!saw_dot) dec_w += cw;
+            sprev = p->text[k];
+            k++;
+        }
+        if (al == FW_TAB_RIGHT) return (nxt - seg_w > cur_x_dp) ? nxt - seg_w : cur_x_dp + 40;
+        if (al == FW_TAB_CENTER) return (nxt - seg_w / 2 > cur_x_dp) ? nxt - seg_w / 2 : cur_x_dp + 40;
+        if (al == FW_TAB_DECIMAL) return (nxt - dec_w > cur_x_dp) ? nxt - dec_w : cur_x_dp + 40;
+    }
+    return nxt;
+}
+
 int32_t fw_measure_text_dp(const FwDocument *doc, const FwParagraph *p, int s, int e, int page_num_1based)
 {
     int32_t x = 0;
@@ -189,6 +220,36 @@ static void layout_section(FwLayout *lay, const FwDocument *doc, int sec_idx,
         if (allow_multipage && par->fmt.page_break_before && !(page == 0 && col == 0 && cur_y == area_y)) {
             if (col + 1 < cols) { col++; cur_y = area_y; }
             else { page++; col = 0; cur_y = area_y; }
+        }
+
+        if (par->fmt.table_flags & FW_TBL_ROW) {
+            int32_t asc = 0, lh;
+            int32_t tbl_w = (par->fmt.tab_count > 0) ? par->fmt.tabs[par->fmt.tab_count - 1].pos_dp : col_w;
+            FwLayoutLine *ln;
+            if (tbl_w < 720) tbl_w = col_w;
+            lh = line_height_for_para(doc, par, 0, par->len, &asc) + 40;
+            asc += 20;
+            if (allow_multipage && cur_y + lh > area_y + area_h && cur_y > area_y) {
+                if (col + 1 < cols) { col++; cur_y = area_y; }
+                else { page++; col = 0; cur_y = area_y; }
+            }
+            ln = push_line(lay);
+            if (!ln) return;
+            ln->sec_idx   = sec_idx;
+            ln->page_idx  = page;
+            ln->col_idx   = col;
+            ln->para_idx  = p;
+            ln->start_col = 0;
+            ln->end_col   = par->len;
+            ln->x_dp      = area_x + col * (col_w + col_gap) + par->fmt.left_margin;
+            ln->y_dp      = cur_y;
+            ln->width_dp  = tbl_w;
+            ln->height_dp = lh;
+            ln->ascent_dp = asc;
+            ln->is_last_in_para = 1;
+            cur_y += lh;
+            if (allow_multipage && page + 1 > lay->page_count) lay->page_count = page + 1;
+            continue;
         }
 
         do {

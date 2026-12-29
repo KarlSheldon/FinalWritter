@@ -11,14 +11,24 @@
 #include <proto/gadtools.h>
 #include <proto/asl.h>
 #include <proto/icon.h>
+#include <proto/iffparse.h>
+#include <proto/datatypes.h>
+#include <clib/alib_protos.h>
 #include <dos/dos.h>
 #include <dos/datetime.h>
 #include <exec/memory.h>
 #include <graphics/modeid.h>
 #include <graphics/rastport.h>
 #include <intuition/intuition.h>
+#include <intuition/gadgetclass.h>
 #include <libraries/gadtools.h>
 #include <libraries/asl.h>
+#include <libraries/iffparse.h>
+#include <devices/clipboard.h>
+#include <datatypes/datatypes.h>
+#include <datatypes/datatypesclass.h>
+#include <datatypes/pictureclass.h>
+#include <datatypes/textclass.h>
 #include <workbench/startup.h>
 #include <workbench/workbench.h>
 
@@ -37,6 +47,9 @@ struct Library       *GadToolsBase  = NULL;
 struct Library       *CyberGfxBase  = NULL;
 struct Library       *ToolbarBase   = NULL;
 struct Library       *AslBase       = NULL;
+struct Library       *IFFParseBase  = NULL;
+struct Library       *DataTypesBase = NULL;
+static int            s_amiga_own_gfx = 0;
 
 /* Complete 9-menu AiWiter menu strip */
 static struct NewMenu fw_newmenu[] = {
@@ -45,13 +58,23 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Open...",         (STRPTR)"O", 0, 0, (APTR)FW_CMD_OPEN },
     { NM_ITEM,  (STRPTR)"Save",            (STRPTR)"S", 0, 0, (APTR)FW_CMD_SAVE },
     { NM_ITEM,  (STRPTR)"Save As...",      (STRPTR)"W", 0, 0, (APTR)FW_CMD_SAVEAS },
-    { NM_ITEM,  (STRPTR)"Save As DOCX...", 0,           0, 0, (APTR)FW_CMD_SAVE_DOCX },
-    { NM_ITEM,  (STRPTR)"Save As RTF...",  0,           0, 0, (APTR)FW_CMD_SAVE_RTF },
-    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
-    { NM_ITEM,  (STRPTR)"Export PDF...",   0,           0, 0, (APTR)FW_CMD_EXPORT_PDF },
-    { NM_ITEM,  (STRPTR)"Export PS...",    0,           0, 0, (APTR)FW_CMD_EXPORT_PS },
-    { NM_ITEM,  (STRPTR)"Export ASCII...", 0,           0, 0, (APTR)FW_CMD_EXPORT_ASCII },
-    { NM_ITEM,  (STRPTR)"Export FTXT...",  0,           0, 0, (APTR)FW_CMD_EXPORT_FTXT },
+    { NM_ITEM,  (STRPTR)"Save As Format",  0,           0, 0, 0 },
+    { NM_SUB,   (STRPTR)"Word (.docx)...", 0,           0, 0, (APTR)FW_CMD_SAVE_DOCX },
+    { NM_SUB,   (STRPTR)"OpenDoc (.odt)...", 0,         0, 0, (APTR)FW_CMD_SAVE_ODT },
+    { NM_SUB,   (STRPTR)"Rich Text (.rtf)...", 0,       0, 0, (APTR)FW_CMD_SAVE_RTF },
+    { NM_SUB,   (STRPTR)"HTML5 (.html)...", 0,          0, 0, (APTR)FW_CMD_SAVE_HTML },
+    { NM_SUB,   (STRPTR)"Markdown (.md)...", 0,         0, 0, (APTR)FW_CMD_SAVE_MD },
+    { NM_SUB,   (STRPTR)"AmigaGuide (.guide)...", 0,    0, 0, (APTR)FW_CMD_SAVE_GUIDE },
+    { NM_ITEM,  (STRPTR)"Export",          0,           0, 0, 0 },
+    { NM_SUB,   (STRPTR)"PDF (.pdf)...",   0,           0, 0, (APTR)FW_CMD_EXPORT_PDF },
+    { NM_SUB,   (STRPTR)"PostScript (.ps)", 0,          0, 0, (APTR)FW_CMD_EXPORT_PS },
+    { NM_SUB,   (STRPTR)"Plain ASCII (.txt)", 0,        0, 0, (APTR)FW_CMD_EXPORT_ASCII },
+    { NM_SUB,   (STRPTR)"IFF FTXT (.ftxt)", 0,          0, 0, (APTR)FW_CMD_EXPORT_FTXT },
+    { NM_ITEM,  (STRPTR)"Import",          0,           0, 0, 0 },
+    { NM_SUB,   (STRPTR)"Any DataType / File...", (STRPTR)"E", 0, 0, (APTR)FW_CMD_IMPORT_FILE },
+    { NM_SUB,   (STRPTR)"Text / Document...",     0,           0, 0, (APTR)FW_CMD_IMPORT_TEXT },
+    { NM_SUB,   (STRPTR)"Graphic (ILBM/PNG/DT)...", 0,         0, 0, (APTR)FW_CMD_INSERT_ILBM },
+    { NM_SUB,   (STRPTR)"Table / Sheet...",       (STRPTR)"T", 0, 0, (APTR)FW_CMD_IMPORT_TABLE },
     { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Print...",        (STRPTR)"P", 0, 0, (APTR)FW_CMD_PRINT },
     { NM_ITEM,  (STRPTR)"Print Merge...",  0,           0, 0, (APTR)FW_CMD_PRINT_MERGE },
@@ -66,6 +89,9 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Cut",             (STRPTR)"X", 0, 0, (APTR)FW_CMD_CUT },
     { NM_ITEM,  (STRPTR)"Copy",            (STRPTR)"C", 0, 0, (APTR)FW_CMD_COPY },
     { NM_ITEM,  (STRPTR)"Paste",           (STRPTR)"V", 0, 0, (APTR)FW_CMD_PASTE },
+    { NM_ITEM,  (STRPTR)"Paste Plain Text", 0,          0, 0, (APTR)FW_CMD_PASTE_PLAIN },
+    { NM_ITEM,  (STRPTR)"Clipboard Unit (0-9)", 0,      0, 0, (APTR)FW_CMD_CLIP_UNIT_CYCLE },
+    { NM_ITEM,  (STRPTR)"Clear Clipboard", 0,           0, 0, (APTR)FW_CMD_CLIP_CLEAR },
     { NM_ITEM,  (STRPTR)"Clear",           0,           0, 0, (APTR)FW_CMD_CLEAR },
     { NM_ITEM,  (STRPTR)"Select All",      (STRPTR)"A", 0, 0, (APTR)FW_CMD_SELECT_ALL },
     { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
@@ -133,7 +159,8 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Paragraph...",    0,           0, 0, (APTR)FW_CMD_PARAGRAPH },
 
     { NM_TITLE, (STRPTR)"Graphics", 0, 0, 0, 0 },
-    { NM_ITEM,  (STRPTR)"Insert ILBM...",  0,           0, 0, (APTR)FW_CMD_INSERT_ILBM },
+    { NM_ITEM,  (STRPTR)"Insert Graphic...", 0,         0, 0, (APTR)FW_CMD_INSERT_ILBM },
+    { NM_ITEM,  (STRPTR)"Insert Table/Sheet...", 0,     0, 0, (APTR)FW_CMD_IMPORT_TABLE },
     { NM_ITEM,  (STRPTR)"Settings...",     0,           0, 0, (APTR)FW_CMD_GFX_SETTINGS },
     { NM_ITEM,  (STRPTR)"Bring To Front",  (STRPTR)"J", 0, 0, (APTR)FW_CMD_GFX_FRONT },
     { NM_ITEM,  (STRPTR)"Send To Back",    (STRPTR)"K", 0, 0, (APTR)FW_CMD_GFX_BACK },
@@ -319,6 +346,14 @@ int fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs)
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"WINMENU");
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_winmenu = 0;
             if (prefs) {
+                val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"CLIPUNIT");
+                if (val) {
+                    int cu = atoi((const char *)val);
+                    if (cu >= 0 && cu <= 9) {
+                        opts->init_clip_unit = cu;
+                        prefs->clip_unit = (uint8_t)cu;
+                    }
+                }
                 val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"DOCDRAWER");
                 if (val) fw_strlcpy(prefs->doc_drawer, (const char *)val, sizeof(prefs->doc_drawer));
                 val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"GFXDRAWER");
@@ -834,7 +869,390 @@ cleanup:
     if (GadToolsBase) { CloseLibrary(GadToolsBase); GadToolsBase = NULL; }
     if (IntuitionBase) { CloseLibrary((struct Library *)IntuitionBase); IntuitionBase = NULL; }
     if (GfxBase) { CloseLibrary((struct Library *)GfxBase); GfxBase = NULL; }
+    s_amiga_own_gfx = 0;
     return 0;
+}
+
+/* ==================== Native iffparse.library Clipboard ==================== */
+typedef struct AmigaClipSlot {
+    uint8_t *data;
+    size_t   len;
+} AmigaClipSlot;
+
+static AmigaClipSlot g_amiga_clip_fb[10];
+
+static int ensure_iffparse(void)
+{
+    if (!IFFParseBase) IFFParseBase = OpenLibrary((CONST_STRPTR)"iffparse.library", 37);
+    return IFFParseBase != NULL;
+}
+
+static int ensure_datatypes(void)
+{
+    if (!DataTypesBase) DataTypesBase = OpenLibrary((CONST_STRPTR)"datatypes.library", 39);
+    return DataTypesBase != NULL;
+}
+
+static void clip_fb_write(int unit, const uint8_t *data, size_t len)
+{
+    if (unit < 0 || unit > 9) unit = 0;
+    free(g_amiga_clip_fb[unit].data);
+    g_amiga_clip_fb[unit].data = NULL;
+    g_amiga_clip_fb[unit].len = 0;
+    if (data && len > 0) {
+        g_amiga_clip_fb[unit].data = (uint8_t *)malloc(len);
+        if (g_amiga_clip_fb[unit].data) {
+            memcpy(g_amiga_clip_fb[unit].data, data, len);
+            g_amiga_clip_fb[unit].len = len;
+        }
+    }
+}
+
+static int clip_fb_read(int unit, uint8_t **out_iff, size_t *out_len)
+{
+    if (unit < 0 || unit > 9) unit = 0;
+    if (g_amiga_clip_fb[unit].data && g_amiga_clip_fb[unit].len > 0) {
+        uint8_t *cp = (uint8_t *)malloc(g_amiga_clip_fb[unit].len);
+        if (!cp) return 0;
+        memcpy(cp, g_amiga_clip_fb[unit].data, g_amiga_clip_fb[unit].len);
+        *out_iff = cp;
+        *out_len = g_amiga_clip_fb[unit].len;
+        return 1;
+    }
+    return 0;
+}
+
+int fw_plat_clip_write(int unit, const uint8_t *iff_data, size_t iff_len)
+{
+    struct IFFHandle *iff;
+    struct ClipboardHandle *cbh;
+    int ok = 0;
+    if (unit < 0 || unit > 9) unit = 0;
+    if (!iff_data || iff_len < 12 || memcmp(iff_data, "FORM", 4) != 0) return 0;
+
+    if (ensure_iffparse()) {
+        iff = AllocIFF();
+        if (iff) {
+            cbh = OpenClipboard((LONG)unit);
+            if (cbh) {
+                iff->iff_Stream = (ULONG)cbh;
+                InitIFFasClip(iff);
+                if (OpenIFF(iff, IFFF_WRITE) == 0) {
+                    LONG ftype = (LONG)fw_read_be32(iff_data + 8);
+                    size_t pos = 12;
+                    if (PushChunk(iff, ftype, ID_FORM, IFFSIZE_UNKNOWN) == 0) {
+                        ok = 1;
+                        while (pos + 8 <= iff_len) {
+                            LONG cid = (LONG)fw_read_be32(iff_data + pos);
+                            uint32_t clen = fw_read_be32(iff_data + pos + 4);
+                            if (pos + 8 + clen > iff_len) break;
+                            if (PushChunk(iff, 0, cid, (LONG)clen) == 0) {
+                                if (clen > 0) WriteChunkBytes(iff, (APTR)(iff_data + pos + 8), (LONG)clen);
+                                PopChunk(iff);
+                            } else {
+                                ok = 0;
+                                break;
+                            }
+                            pos += 8 + clen + (clen & 1U);
+                        }
+                        if (PopChunk(iff) != 0) ok = 0;
+                    }
+                    CloseIFF(iff);
+                }
+                CloseClipboard(cbh);
+            }
+            FreeIFF(iff);
+        }
+    }
+    /* Always mirror to fallback buffer if clipboard.device is unavailable (e.g. vamos) */
+    if (!ok) {
+        clip_fb_write(unit, iff_data, iff_len);
+        ok = 1;
+    } else {
+        clip_fb_write(unit, NULL, 0);
+    }
+    return ok;
+}
+
+int fw_plat_clip_read(int unit, uint8_t **out_iff, size_t *out_len)
+{
+    struct IFFHandle *iff;
+    struct ClipboardHandle *cbh;
+    uint8_t *buf = NULL;
+    size_t len = 0, cap = 0;
+    int got_form = 0;
+    if (!out_iff || !out_len) return 0;
+    *out_iff = NULL;
+    *out_len = 0;
+    if (unit < 0 || unit > 9) unit = 0;
+
+    if (ensure_iffparse()) {
+        iff = AllocIFF();
+        if (iff) {
+            cbh = OpenClipboard((LONG)unit);
+            if (cbh) {
+                iff->iff_Stream = (ULONG)cbh;
+                InitIFFasClip(iff);
+                if (OpenIFF(iff, IFFF_READ) == 0) {
+                    LONG err;
+                    for (;;) {
+                        struct ContextNode *cn;
+                        err = ParseIFF(iff, IFFPARSE_RAWSTEP);
+                        if (err == IFFERR_EOC) continue;
+                        if (err != 0) break;
+                        cn = CurrentChunk(iff);
+                        if (!cn) continue;
+                        if (cn->cn_ID == ID_FORM && !got_form) {
+                            cap = 4096;
+                            buf = (uint8_t *)malloc(cap);
+                            if (!buf) break;
+                            memcpy(buf, "FORM", 4);
+                            fw_write_be32(buf + 4, 4);
+                            fw_write_be32(buf + 8, (uint32_t)cn->cn_Type);
+                            len = 12;
+                            got_form = 1;
+                        } else if (got_form && cn->cn_ID != ID_FORM && cn->cn_Size >= 0) {
+                            size_t csz = (size_t)cn->cn_Size;
+                            size_t pad = csz & 1U;
+                            if (len + 8 + csz + pad > 8U * 1024U * 1024U) break;
+                            if (len + 8 + csz + pad > cap) {
+                                size_t nc = cap ? cap * 2 : 4096;
+                                uint8_t *nb;
+                                while (nc < len + 8 + csz + pad) nc *= 2;
+                                nb = (uint8_t *)realloc(buf, nc);
+                                if (!nb) break;
+                                buf = nb; cap = nc;
+                            }
+                            fw_write_be32(buf + len, (uint32_t)cn->cn_ID);
+                            fw_write_be32(buf + len + 4, (uint32_t)csz);
+                            len += 8;
+                            if (csz > 0) {
+                                LONG rd = ReadChunkBytes(iff, buf + len, (LONG)csz);
+                                if (rd > 0) len += (size_t)rd;
+                            }
+                            if (pad) buf[len++] = 0;
+                        }
+                    }
+                    CloseIFF(iff);
+                }
+                CloseClipboard(cbh);
+            }
+            FreeIFF(iff);
+        }
+    }
+    if (got_form && buf && len >= 12) {
+        fw_write_be32(buf + 4, (uint32_t)(len - 8));
+        *out_iff = buf;
+        *out_len = len;
+        return 1;
+    }
+    free(buf);
+    return clip_fb_read(unit, out_iff, out_len);
+}
+
+void fw_plat_clip_clear(int unit)
+{
+    static const uint8_t empty_ftxt[12] = { 'F','O','R','M', 0,0,0,4, 'F','T','X','T' };
+    if (unit < 0 || unit > 9) unit = 0;
+    clip_fb_write(unit, NULL, 0);
+    if (ensure_iffparse()) {
+        fw_plat_clip_write(unit, empty_ftxt, sizeof(empty_ftxt));
+        clip_fb_write(unit, NULL, 0);
+    }
+}
+
+/* ==================== Native datatypes.library Importers ==================== */
+int fw_plat_dt_probe(const char *path, char *group_out, size_t gcap, char *name_out, size_t ncap)
+{
+    BPTR lock;
+    struct DataType *dt;
+    if (group_out && gcap) group_out[0] = '\0';
+    if (name_out && ncap) name_out[0] = '\0';
+    if (!path || !*path || !DOSBase || !ensure_datatypes()) return 0;
+    lock = Lock((CONST_STRPTR)path, ACCESS_READ);
+    if (!lock) return 0;
+    dt = ObtainDataTypeA(DTST_FILE, (APTR)lock, NULL);
+    if (dt && dt->dtn_Header) {
+        ULONG gid = dt->dtn_Header->dth_GroupID;
+        if (group_out && gcap >= 5) {
+            group_out[0] = (char)((gid >> 24) & 0xFFU);
+            group_out[1] = (char)((gid >> 16) & 0xFFU);
+            group_out[2] = (char)((gid >> 8)  & 0xFFU);
+            group_out[3] = (char)(gid         & 0xFFU);
+            group_out[4] = '\0';
+        }
+        if (name_out && ncap && dt->dtn_Header->dth_Name) {
+            fw_strlcpy(name_out, (const char *)dt->dtn_Header->dth_Name, ncap);
+        }
+        ReleaseDataType(dt);
+        UnLock(lock);
+        return 1;
+    }
+    if (dt) ReleaseDataType(dt);
+    UnLock(lock);
+    return 0;
+}
+
+static int extract_dt_picture(Object *obj, uint32_t **out_argb, int *out_w, int *out_h)
+{
+    struct BitMapHeader *bmhd = NULL;
+    struct BitMap *bm = NULL;
+    struct ColorRegister *cregs = NULL;
+    ULONG num_colors = 0;
+    int w, h, ok = 0;
+    uint32_t *argb;
+
+    if (!obj) return 0;
+    DoDTMethod(obj, NULL, NULL, DTM_PROCLAYOUT, NULL, 1);
+    GetDTAttrs(obj,
+        PDTA_BitMapHeader, (ULONG)&bmhd,
+        PDTA_BitMap, (ULONG)&bm,
+        PDTA_ColorRegisters, (ULONG)&cregs,
+        PDTA_NumColors, (ULONG)&num_colors,
+        TAG_DONE);
+    if (!bmhd || bmhd->bmh_Width == 0 || bmhd->bmh_Height == 0 ||
+        bmhd->bmh_Width > 4096 || bmhd->bmh_Height > 4096) {
+        return 0;
+    }
+    w = (int)bmhd->bmh_Width;
+    h = (int)bmhd->bmh_Height;
+    argb = (uint32_t *)malloc((size_t)w * (size_t)h * sizeof(uint32_t));
+    if (!argb) return 0;
+
+    /* Try V43 direct ARGB read first */
+    {
+        struct pdtBlitPixelArray pa;
+        memset(&pa, 0, sizeof(pa));
+        pa.MethodID = PDTM_READPIXELARRAY;
+        pa.pbpa_PixelData = argb;
+        pa.pbpa_PixelFormat = PBPAFMT_ARGB;
+        pa.pbpa_PixelArrayMod = (ULONG)w * 4U;
+        pa.pbpa_Left = 0;
+        pa.pbpa_Top = 0;
+        pa.pbpa_Width = (ULONG)w;
+        pa.pbpa_Height = (ULONG)h;
+        if (DoDTMethodA(obj, NULL, NULL, (Msg)&pa) != 0) {
+            size_t pi, pcnt = (size_t)w * (size_t)h;
+            for (pi = 0; pi < pcnt; pi++) argb[pi] |= 0xFF000000U;
+            ok = 1;
+        }
+    }
+
+    /* Fallback to V42 BitMap + ColorRegisters */
+    if (!ok && bm) {
+        if (!GfxBase) {
+            GfxBase = (struct GfxBase *)OpenLibrary((CONST_STRPTR)"graphics.library", 39);
+            if (GfxBase) s_amiga_own_gfx = 1;
+        }
+        if (GfxBase) {
+            struct RastPort rp;
+            int y, x;
+            InitRastPort(&rp);
+            rp.BitMap = bm;
+            for (y = 0; y < h; y++) {
+                for (x = 0; x < w; x++) {
+                    ULONG pen = ReadPixel(&rp, (LONG)x, (LONG)y);
+                    uint32_t r = pen, g = pen, b = pen;
+                    if (cregs && pen < num_colors) {
+                        r = cregs[pen].red;
+                        g = cregs[pen].green;
+                        b = cregs[pen].blue;
+                    }
+                    argb[(size_t)y * (size_t)w + (size_t)x] = 0xFF000000U | (r << 16) | (g << 8) | b;
+                }
+            }
+            ok = 1;
+        }
+    }
+
+    if (ok) {
+        *out_argb = argb;
+        *out_w = w;
+        *out_h = h;
+        return 1;
+    }
+    free(argb);
+    return 0;
+}
+
+int fw_plat_dt_load_picture(const char *path, uint32_t **out_argb, int *out_w, int *out_h)
+{
+    Object *obj;
+    int ok;
+    if (!path || !*path || !out_argb || !out_w || !out_h || !ensure_datatypes()) return 0;
+    *out_argb = NULL; *out_w = 0; *out_h = 0;
+    obj = NewDTObject((CONST_STRPTR)path,
+        DTA_SourceType, DTST_FILE,
+        DTA_GroupID, GID_PICTURE,
+        PDTA_Remap, FALSE,
+        PDTA_DestMode, PMODE_V43,
+        TAG_DONE);
+    if (!obj) return 0;
+    ok = extract_dt_picture(obj, out_argb, out_w, out_h);
+    DisposeDTObject(obj);
+    return ok;
+}
+
+int fw_plat_dt_load_text(const char *path, char **out_text, size_t *out_len)
+{
+    Object *obj;
+    STRPTR tbuf = NULL;
+    ULONG tlen = 0;
+    int ok = 0;
+    if (!path || !*path || !out_text || !out_len || !ensure_datatypes()) return 0;
+    *out_text = NULL; *out_len = 0;
+    obj = NewDTObject((CONST_STRPTR)path,
+        DTA_SourceType, DTST_FILE,
+        DTA_GroupID, GID_TEXT,
+        TAG_DONE);
+    if (!obj) return 0;
+    GetDTAttrs(obj,
+        TDTA_Buffer, (ULONG)&tbuf,
+        TDTA_BufferLen, (ULONG)&tlen,
+        TAG_DONE);
+    if (tbuf && tlen > 0 && tlen <= 8U * 1024U * 1024U) {
+        char *cp = (char *)malloc((size_t)tlen + 1);
+        if (cp) {
+            memcpy(cp, tbuf, (size_t)tlen);
+            cp[tlen] = '\0';
+            *out_text = cp;
+            *out_len = (size_t)tlen;
+            ok = 1;
+        }
+    }
+    DisposeDTObject(obj);
+    return ok;
+}
+
+int fw_plat_dt_clip_picture(int unit, uint32_t **out_argb, int *out_w, int *out_h)
+{
+    Object *obj;
+    int ok;
+    if (!out_argb || !out_w || !out_h || !ensure_datatypes()) return 0;
+    *out_argb = NULL; *out_w = 0; *out_h = 0;
+    obj = NewDTObject((CONST_STRPTR)(uintptr_t)(unit >= 0 && unit <= 9 ? unit : 0),
+        DTA_SourceType, DTST_CLIPBOARD,
+        DTA_GroupID, GID_PICTURE,
+        PDTA_Remap, FALSE,
+        PDTA_DestMode, PMODE_V43,
+        TAG_DONE);
+    if (!obj) return 0;
+    ok = extract_dt_picture(obj, out_argb, out_w, out_h);
+    DisposeDTObject(obj);
+    return ok;
+}
+
+void fw_plat_shutdown(void)
+{
+    int i;
+    for (i = 0; i < 10; i++) {
+        free(g_amiga_clip_fb[i].data);
+        g_amiga_clip_fb[i].data = NULL;
+        g_amiga_clip_fb[i].len = 0;
+    }
+    if (DataTypesBase) { CloseLibrary(DataTypesBase); DataTypesBase = NULL; }
+    if (IFFParseBase) { CloseLibrary(IFFParseBase); IFFParseBase = NULL; }
+    if (s_amiga_own_gfx && GfxBase) { CloseLibrary((struct Library *)GfxBase); GfxBase = NULL; s_amiga_own_gfx = 0; }
 }
 
 #endif /* __AMIGA__ */

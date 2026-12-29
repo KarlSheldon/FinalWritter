@@ -530,6 +530,7 @@ void fw_app_free(FwApp *app)
     fw_layout_free(&app->layout);
     fw_spell_free(&app->dict);
     fw_fonts_shutdown();
+    fw_plat_shutdown();
     free(app->fb);
     app->fb = NULL;
     app->fb_cap = 0;
@@ -1065,6 +1066,82 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
         if (ln->sec_idx != sec_idx) continue;
         if (sec_idx == FW_SEC_BODY && ln->page_idx != pg) continue;
         par = &doc->secs[sec_idx].paras[ln->para_idx];
+        if (par->fmt.table_flags & FW_TBL_ROW) {
+            int ncols = par->fmt.tab_count > 0 ? (int)par->fmt.tab_count : 1;
+            int col_i, cstart = 0;
+            int rx0 = page_x + fw_dp_to_px_x(app, ln->x_dp);
+            int ry0 = page_y + fw_dp_to_px_y(app, ln->y_dp);
+            int rh_px = fw_dp_to_px_y(app, ln->height_dp);
+            int rw_px = fw_dp_to_px_x(app, (par->fmt.tab_count > 0) ? par->fmt.tabs[ncols - 1].pos_dp : ln->width_dp);
+            uint32_t bg = (par->fmt.table_flags & FW_TBL_HEADER) ? 0xFFDCE6F2U :
+                          ((par->fmt.table_flags & FW_TBL_ALT) ? 0xFFF4F7FBU : COL_WHITE);
+            int saved_x0 = g_clip.x0, saved_y0 = g_clip.y0, saved_x1 = g_clip.x1, saved_y1 = g_clip.y1;
+            int base_y_px = page_y + fw_dp_to_px_y(app, ln->y_dp + ln->ascent_dp);
+            if (rh_px < 1) rh_px = 1;
+            if (rw_px < 1) rw_px = 1;
+            fill_rect(app, rx0, ry0, rw_px, rh_px, bg);
+            /* Horizontal row borders */
+            fill_rect(app, rx0, ry0, rw_px, 1, (par->fmt.table_flags & FW_TBL_HEADER) ? 0xFF6B7B8EU : 0xFFB8C4D0U);
+            fill_rect(app, rx0, ry0 + rh_px - 1, rw_px, 1,
+                      (par->fmt.table_flags & (FW_TBL_HEADER | FW_TBL_LAST)) ? 0xFF6B7B8EU : 0xFFB8C4D0U);
+            /* Outer left/right borders */
+            fill_rect(app, rx0, ry0, 1, rh_px, 0xFF6B7B8EU);
+            fill_rect(app, rx0 + rw_px - 1, ry0, 1, rh_px, 0xFF6B7B8EU);
+
+            for (col_i = 0; col_i < ncols; col_i++) {
+                int cend = cstart, k;
+                int32_t cx0_dp = (col_i == 0) ? 0 : par->fmt.tabs[col_i - 1].pos_dp;
+                int32_t cx1_dp = (col_i < par->fmt.tab_count) ? par->fmt.tabs[col_i].pos_dp : ln->width_dp;
+                int cx0_px = page_x + fw_dp_to_px_x(app, ln->x_dp + cx0_dp);
+                int cx1_px = page_x + fw_dp_to_px_x(app, ln->x_dp + cx1_dp);
+                int32_t tw_dp, tx_dp;
+                int tx_px;
+                int is_right = (col_i < par->fmt.tab_count && par->fmt.tabs[col_i].align == FW_TAB_RIGHT);
+                while (cend < par->len && par->text[cend] != '\t') cend++;
+                if (col_i > 0) fill_rect(app, cx0_px, ry0, 1, rh_px, 0xFFB8C4D0U);
+                if (cend > cstart && cx1_px > cx0_px + 4) {
+                    int cl0 = cx0_px + 2 > saved_x0 ? cx0_px + 2 : saved_x0;
+                    int cl1 = cx1_px - 2 < saved_x1 ? cx1_px - 2 : saved_x1;
+                    if (cl1 > cl0) {
+                        set_clip(app, cl0, saved_y0, cl1, saved_y1);
+                        tw_dp = fw_measure_text_dp(doc, par, cstart, cend, pg + doc->setup.first_page_num);
+                        tx_dp = is_right ? (ln->x_dp + cx1_dp - tw_dp - 40) : (ln->x_dp + cx0_dp + 40);
+                        if (tx_dp < ln->x_dp + cx0_dp + 20) tx_dp = ln->x_dp + cx0_dp + 20;
+                        tx_px = page_x + fw_dp_to_px_x(app, tx_dp);
+                        for (k = cstart; k < cend; k++) {
+                            const FwTextAttr *a = &doc->attrs.items[par->attr_ids[k]];
+                            FwTextAttr adj = *a;
+                            int adv_px;
+                            if (dpi_x != dpi_y) {
+                                int wp = adj.width_pct ? (int)adj.width_pct : 100;
+                                wp = (wp * dpi_x) / dpi_y;
+                                if (wp < 50) wp = 50;
+                                if (wp > 200) wp = 200;
+                                adj.width_pct = (uint8_t)wp;
+                            }
+                            if (has_sel) {
+                                int in_sel = 0;
+                                if (ln->para_idx > sel_p0 && ln->para_idx < sel_p1) in_sel = 1;
+                                else if (ln->para_idx == sel_p0 && ln->para_idx == sel_p1) in_sel = (k >= sel_c0 && k < sel_c1);
+                                else if (ln->para_idx == sel_p0) in_sel = (k >= sel_c0);
+                                else if (ln->para_idx == sel_p1) in_sel = (k < sel_c1);
+                                adv_px = fw_dp_to_px_x(app, fw_measure_char_dp(a, par->text[k]));
+                                if (adv_px < 1) adv_px = 1;
+                                if (in_sel) fill_rect(app, tx_px, ry0 + 1, adv_px, rh_px - 2, COL_BLUE_LT);
+                            } else {
+                                adv_px = fw_dp_to_px_x(app, fw_measure_char_dp(a, par->text[k]));
+                                if (adv_px < 1) adv_px = 1;
+                            }
+                            draw_styled_char(app, tx_px, base_y_px, par->text[k], &adj, eff_zoom_y);
+                            tx_px += adv_px;
+                        }
+                        set_clip(app, saved_x0, saved_y0, saved_x1, saved_y1);
+                    }
+                }
+                cstart = (cend < par->len) ? cend + 1 : par->len;
+            }
+            continue;
+        }
         line_tw = fw_measure_text_dp(doc, par, ln->start_col, ln->end_col, pg + doc->setup.first_page_num);
         if (par->fmt.align == FW_ALIGN_CENTER && ln->width_dp > line_tw) align_dx = (ln->width_dp - line_tw) / 2;
         else if (par->fmt.align == FW_ALIGN_RIGHT && ln->width_dp > line_tw) align_dx = ln->width_dp - line_tw;
@@ -1117,12 +1194,13 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
                     }
                     c = j;
                 } else if (par->text[c] == '\t') {
-                    int step = fw_dp_to_px_x(app, 360);
+                    int32_t rel_dp = fw_px_to_dp_x(app, sx - page_x) - ln->x_dp;
+                    int32_t nxt_dp = fw_layout_next_tab_dp(doc, par, ln->end_col, c, rel_dp);
                     if (bad_active) {
                         draw_spell_squiggle(app, bad_x0, bad_x1, sy);
                         bad_active = 0;
                     }
-                    sx = ((sx - page_x) / (step > 4 ? step : 4) + 1) * (step > 4 ? step : 4) + page_x;
+                    sx = page_x + fw_dp_to_px_x(app, ln->x_dp + nxt_dp);
                     prev_ch = 0;
                     c++;
                 } else {
@@ -1283,7 +1361,7 @@ static void render_status_bar(FwApp *app, int y)
 
 static void render_dialog(FwApp *app)
 {
-    int dw = 420, dh = (app->dlg_item_count > 8) ? 284 : 260, dx, dy, i;
+    int dw = 420, dh = (app->dlg_item_count > 8) ? (82 + app->dlg_item_count * 22) : 260, dx, dy, i;
     const char *title = "AiWiter";
     if (app->dlg_id == FW_DLG_NONE) return;
     if (dw > app->win_w - 40) dw = app->win_w - 40;
@@ -1292,31 +1370,38 @@ static void render_dialog(FwApp *app)
     dy = (app->win_h - dh) / 2;
 
     switch (app->dlg_id) {
-        case FW_DLG_FILE_OPEN:       title = "Open Document"; break;
-        case FW_DLG_FILE_SAVE:       title = "Save Document As"; break;
-        case FW_DLG_FILE_SAVE_DOCX:  title = "Save As Microsoft Word (.docx)"; break;
-        case FW_DLG_FILE_SAVE_RTF:   title = "Save As Rich Text (.rtf)"; break;
-        case FW_DLG_FILE_EXPORT_PDF: title = "Export PDF Document (.pdf)"; break;
-        case FW_DLG_FILE_ILBM:       title = "Insert IFF ILBM Graphic"; break;
-        case FW_DLG_FILE_MERGE:      title = "Print Merge (CSV Data)"; break;
-        case FW_DLG_FILE_AREXX:      title = "Run ARexx Script"; break;
-        case FW_DLG_PAGE_SETUP:      title = "Page Setup"; break;
-        case FW_DLG_TYPE_SPECS:      title = "Type Specs"; break;
-        case FW_DLG_PARAGRAPH:       title = "Paragraph & Tabs"; break;
-        case FW_DLG_FIND:            title = "Find & Replace"; break;
-        case FW_DLG_SPELLER:         title = "Speller"; break;
-        case FW_DLG_THESAURUS:       title = "Thesaurus"; break;
-        case FW_DLG_STATS:           title = "Document Statistics"; break;
-        case FW_DLG_PRINT:           title = "Print / Export Document"; break;
-        case FW_DLG_STYLES:          title = "Styles Manager"; break;
-        case FW_DLG_PREFS:           title = "Preferences"; break;
-        case FW_DLG_ABOUT:           title = "About AiWiter"; break;
-        case FW_DLG_HELP:            title = "Quick Reference (F1)"; break;
-        case FW_DLG_GOTO:            title = "Go To Page"; break;
-        case FW_DLG_MERGE_FIELD:     title = "Insert Merge Field"; break;
-        case FW_DLG_GFX_SETTINGS:    title = "Graphic Settings"; break;
-        case FW_DLG_FILE_FONT:       title = "Open Font (TTF/OTF/IF/WB .font)"; break;
-        case FW_DLG_FONT_PICKER:     title = "Select Document Font"; break;
+        case FW_DLG_FILE_OPEN:         title = "Open Document"; break;
+        case FW_DLG_FILE_SAVE:         title = "Save Document As"; break;
+        case FW_DLG_FILE_SAVE_DOCX:    title = "Save As Microsoft Word (.docx)"; break;
+        case FW_DLG_FILE_SAVE_ODT:     title = "Save As OpenDocument (.odt)"; break;
+        case FW_DLG_FILE_SAVE_RTF:     title = "Save As Rich Text (.rtf)"; break;
+        case FW_DLG_FILE_SAVE_HTML:    title = "Save As HTML5 (.html)"; break;
+        case FW_DLG_FILE_SAVE_MD:      title = "Save As Markdown (.md)"; break;
+        case FW_DLG_FILE_SAVE_GUIDE:   title = "Save As AmigaGuide (.guide)"; break;
+        case FW_DLG_FILE_EXPORT_PDF:   title = "Export PDF Document (.pdf)"; break;
+        case FW_DLG_FILE_IMPORT_ANY:   title = "Import File (DataTypes / Any)"; break;
+        case FW_DLG_FILE_IMPORT_TEXT:  title = "Import Text / Document"; break;
+        case FW_DLG_FILE_IMPORT_TABLE: title = "Import Table / Spreadsheet"; break;
+        case FW_DLG_FILE_ILBM:         title = "Insert Graphic (ILBM/PNG/BMP/GIF/DT)"; break;
+        case FW_DLG_FILE_MERGE:        title = "Print Merge (CSV Data)"; break;
+        case FW_DLG_FILE_AREXX:        title = "Run ARexx Script"; break;
+        case FW_DLG_PAGE_SETUP:        title = "Page Setup"; break;
+        case FW_DLG_TYPE_SPECS:        title = "Type Specs"; break;
+        case FW_DLG_PARAGRAPH:         title = "Paragraph & Tabs"; break;
+        case FW_DLG_FIND:              title = "Find & Replace"; break;
+        case FW_DLG_SPELLER:           title = "Speller"; break;
+        case FW_DLG_THESAURUS:         title = "Thesaurus"; break;
+        case FW_DLG_STATS:             title = "Document Statistics"; break;
+        case FW_DLG_PRINT:             title = "Print / Export Document"; break;
+        case FW_DLG_STYLES:            title = "Styles Manager"; break;
+        case FW_DLG_PREFS:             title = "Preferences"; break;
+        case FW_DLG_ABOUT:             title = "About AiWiter"; break;
+        case FW_DLG_HELP:              title = "Quick Reference (F1)"; break;
+        case FW_DLG_GOTO:              title = "Go To Page"; break;
+        case FW_DLG_MERGE_FIELD:       title = "Insert Merge Field"; break;
+        case FW_DLG_GFX_SETTINGS:      title = "Graphic Settings"; break;
+        case FW_DLG_FILE_FONT:         title = "Open Font (TTF/OTF/IF/WB .font)"; break;
+        case FW_DLG_FONT_PICKER:       title = "Select Document Font"; break;
         default: break;
     }
 
@@ -1331,8 +1416,11 @@ static void render_dialog(FwApp *app)
     add_hit(app, dx + dw - 20, dy + 4, 16, 16, 4, 99);
 
     if (app->dlg_id == FW_DLG_FILE_OPEN || app->dlg_id == FW_DLG_FILE_SAVE ||
-        app->dlg_id == FW_DLG_FILE_SAVE_DOCX || app->dlg_id == FW_DLG_FILE_SAVE_RTF ||
-        app->dlg_id == FW_DLG_FILE_EXPORT_PDF ||
+        app->dlg_id == FW_DLG_FILE_SAVE_DOCX || app->dlg_id == FW_DLG_FILE_SAVE_ODT ||
+        app->dlg_id == FW_DLG_FILE_SAVE_RTF || app->dlg_id == FW_DLG_FILE_SAVE_HTML ||
+        app->dlg_id == FW_DLG_FILE_SAVE_MD || app->dlg_id == FW_DLG_FILE_SAVE_GUIDE ||
+        app->dlg_id == FW_DLG_FILE_EXPORT_PDF || app->dlg_id == FW_DLG_FILE_IMPORT_ANY ||
+        app->dlg_id == FW_DLG_FILE_IMPORT_TEXT || app->dlg_id == FW_DLG_FILE_IMPORT_TABLE ||
         app->dlg_id == FW_DLG_FILE_ILBM || app->dlg_id == FW_DLG_FILE_MERGE ||
         app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_FONT) {
         draw_text_ui(app, dx + 12, dy + 30, "Dir:", COL_BLACK, 4);
@@ -1476,9 +1564,9 @@ static void render_dialog(FwApp *app)
         draw_text_ui(app, dx + 26, dy + 110, app->native_toolbar_active
             ? "UI: toolbar.library v47 Window Menus"
             : "UI: GadTools Menus + Built-in Toolbars", COL_GREEN, 44);
-        draw_text_ui(app, dx + 26, dy + 134, "Fonts: TrueType, OpenType CFF, Intellifont", COL_BLACK, 44);
-        draw_text_ui(app, dx + 26, dy + 156, "Formats: SWRT, PDF, DOCX, RTF, FTXT, PS", COL_BLACK, 44);
-        draw_text_ui(app, dx + 26, dy + 180, "Compiled with m68k-amigaos-gcc -m68060", COL_SHADOW, 44);
+        draw_text_ui(app, dx + 26, dy + 134, "Fonts: TTF, OTF CFF, Intellifont, WB .font", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 156, "Formats: SWRT,DOCX,ODT,RTF,HTML,MD,PDF,CSV", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 180, "DataTypes + Full IFF Clipboard (m68060)", COL_SHADOW, 44);
         draw_bevel(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 0, COL_CHROME);
         draw_text_ui(app, dx + dw / 2 - 8, dy + dh - 27, "OK", COL_BLACK, 2);
         add_hit(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 4, 99);
@@ -1500,7 +1588,7 @@ static void render_dialog(FwApp *app)
         add_hit(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 4, 99);
     } else {
         /* Option-cycling dialogs (Page Setup, Type Specs, Paragraph, Print, Prefs, Styles, Gfx) */
-        for (i = 0; i < app->dlg_item_count && i < 9; i++) {
+        for (i = 0; i < app->dlg_item_count && i < 12; i++) {
             int ry = dy + 34 + i * 22;
             draw_bevel(app, dx + 20, ry, dw - 40, 19, 0, COL_RULER_BG);
             draw_text_ui(app, dx + 28, ry + 5, app->dlg_items[i], COL_BLACK, (dw - 56) / 7);

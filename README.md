@@ -26,22 +26,25 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
   - Bundled open-licensed fonts under `Fonts/`: `LiberationSerif.ttf` (TTF), `LiberationSans.ttf` (TTF), `Loma.otf` (OpenType CFF), `SoftTimes.otag`/`.type` (Intellifont `CGI2` v2), plus authentic Amiga `TYPE_LOADSEG` disk fonts `WBHelvetica.font` (11/13/18), `WBTimes.font` (11/15/24), and `WBTopaz.font` (8/11) — see `Fonts/FONTS_LICENSE.txt` and `Documents/FontShowcase.fw`.
   - Named styles (`No Style`, `Body Text`, `Headline`, `Subhead 1`, `Subhead 2`, `Outline 1`–`Outline 4`) and outline Promote/Demote.
   - 32-level undo stack, Copy/Paste Ruler, dynamic `DATE`/`TIME`/`PAGE`/`MERGE` fields, paragraph sorting, document statistics, 1–4 snaking columns, Master Pages, Headers & Footers, and extended cursor navigation.
-- **Graphics & File Formats**:
-  - Native big-endian **IFF `FORM SWRT`** save/load with `.BAK` backup option and portable `FONT` table chunk remapping (including `FW_FONTTYPE_AMIGAFONT`).
-  - Extension-aware **Save** auto-routing for `.fw`, `.docx`, `.rtf`, `.pdf`, `.ftxt`, and `.txt`.
-  - **IFF `FORM ILBM`** bitmap decoder (1–8 bitplane CMAP + ByteRun1 PackBits + 24-bit planar) with bilinear scaling and cropping.
-  - Vector drawing tools (Line, Ortho-Line, Box, Rounded Box, Oval, Bring Front / Send Back, Lock / Unlock).
-  - Import/Export: **PDF 1.4** (exact `xref`, Base-14 Type 1 fonts, vector shapes & 24-bit RGB Image XObjects), **Microsoft Word `.docx` (OOXML)** (pure C99 CRC-32 + ZIP store archive with 9 valid OOXML parts), **Enhanced RTF** (dynamic `{\fonttbl}`, `{\colortbl}`, headers/footers, page setup, full run/para styling), **IFF `FORM FTXT`**, **Plain ASCII**, **PostScript Level 2**, and **CSV Print Merge**.
+- **Wide Document Formats, DataTypes & Full IFF Clipboard**:
+  - Native big-endian **IFF `FORM SWRT`** save/load with `.BAK` backup option, table-row metadata (`table_flags`), and portable `FONT` table chunk remapping (including `FW_FONTTYPE_AMIGAFONT`).
+  - Magic-first + extension-aware **Open / Save** auto-routing across: **SWRT (`.fw`)**, **Microsoft Word `.docx` (OOXML)** (read store+DEFLATE / write ZIP), **OpenDocument `.odt`** (read/write), **Enhanced RTF (`.rtf`)** (read/write with `fonttbl`/`colortbl`/tables), **HTML5 (`.html`/`.htm`)** (read/write with inline CSS & `<table>`), **Markdown (`.md`)** (read/write with GFM pipe tables), **AmigaGuide (`.guide`)** (read/write), **IFF `FORM FTXT`** (read with ANSI SGR bold/italic/underline/color / write), **Plain ASCII (`.txt`)**, **CSV (`.csv`)**, **PDF 1.4 (`.pdf`)** (exact `xref`, Base-14 Type 1 fonts, shaded/bordered tables, vector shapes & 24-bit RGB Image XObjects), and **PostScript Level 2 (`.ps`)**.
+  - **Built-in & Native DataTypes Importers** (`datatypes.library` `GID_PICTURE`, `GID_TEXT`, `DTST_FILE`, `DTST_CLIPBOARD` fallback + pure C99 RFC 1951 Inflate & decoders):
+    - **Graphics**: IFF `FORM ILBM` (1–8b CMAP + ByteRun1 + 24-bit planar) & `FORM PBM` (8-bit DeluxePaint), **PNG** (Gray/RGB/Indexed/GA/RGBA + `tRNS`), **BMP** (1/4/8/24/32-bit BI_RGB), **GIF** (GIF87a/89a LZW + transparency + interlace), **PNM** (P1–P6), **TGA** (types 2/3/10/11), plus AmigaOS DataTypes picture fallback. Encodes imported graphics to 24-bit ByteRun1 `FORM ILBM`.
+    - **Spreadsheets & Tables**: **XLSX** (DEFLATE OOXML `sharedStrings.xml` + sheet XML), **ODS** (DEFLATE OpenDocument with `number-columns-repeated`), **SYLK (`.slk`)**, **DIF (`.dif`)**, **CSV**, and **TSV** — imported as formatted WYSIWYG tables with auto column widths, shaded headers, alternating row tint, borders, and right-aligned numeric columns.
+    - **Sample assets**: `Documents/ImportShowcase.fw`, `Documents/BudgetQ4.{csv,slk,dif,xlsx,ods}`, `ClipArt/AmigaChart.png`, `ClipArt/AmigaBadge.bmp`, `ClipArt/AmigaStar.gif`.
+  - **Full IFF Clipboard Support**: Native AmigaOS `iffparse.library` units **0–9** (`CLIPUNIT` ToolType / `CLIP_UNIT` pref / `Edit → Clipboard Unit`), rich text (`FORM FTXT` `CHRS` + `AWRT` attribute chunk), **Paste Plain Text**, graphics (`FORM ILBM` copy/cut/paste), DataTypes `DTST_CLIPBOARD` picture fallback, clipboard file import/export, and ARexx clipboard commands.
+  - Vector drawing tools (Line, Ortho-Line, Box, Rounded Box, Oval, Bring Front / Send Back, Lock / Unlock) and **CSV Print Merge**.
 - **UK English Inline Spell Checker, Thesaurus & ARexx**:
   - **Inline UK English Spell Checker** backed by `Dictionaries/English_UK.dict` (**72,804** words derived from `wbritish`/SCOWL with explicit US-only spelling rejection, US→UK direct suggestions such as `color→colour` / `center→centre` / `gray→grey`, transposition/core tiebreakers, single-allocation arena loader for 68060 speed, and `User.dict` overrides; see `Dictionaries/DICT_LICENSE.txt` and sample `Documents/UKSpellDemo.fw`).
   - Underlines spelling mistakes and US-only spellings directly beneath the baseline with a crisp **red wavy squiggle** (`0xFFD81818`).
   - Two selectable modes: **Live (while working)** (default ON) or **Manual (check after working)** — switch via **Extras → Live Spell Check (UK)**, **Extras → Check Spelling Inline**, **Extras → Clear Spell Marks**, **Project → Preferences → UK Spell**, or the clickable **`UK:Live` / `UK:Man` / `UK:Chk`** status-bar badge. Persists via `LIVE_SPELL` in `Prefs/AiWiter.prefs`.
-  - Built-in Speller dialog (`F7`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `WBFONT <name> [size]`, `FONT`, `EXPORTPDF`, `EXPORTDOCX`/`SAVEDOCX`, `SAVERTF`, `DPI`, `VIEW FITWIDTH|FITPAGE|25..400`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `LIVESPELL <ON|OFF|TOGGLE>`, `CHECKINLINE`, `CLEARSPELL`, `AMacro_1`–`AMacro_5`, and `--arexx`).
+  - Built-in Speller dialog (`F7`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `WBFONT`, `EXPORTPDF`, `EXPORTDOCX`/`SAVEDOCX`, `EXPORTODT`/`SAVEODT`, `EXPORTRTF`/`SAVERTF`, `EXPORTHTML`/`SAVEHTML`, `EXPORTMD`/`SAVEMD`, `EXPORTGUIDE`/`SAVEGUIDE`, `EXPORTCSV`, `IMPORT`, `IMPORTTEXT`, `IMPORTGFX`, `IMPORTTABLE`, `PASTEPLAIN`, `CLIPUNIT`, `CLIPCOPYTEXT`, `CLIPGETTEXT`, `CLIPIMPORT`, `CLIPEXPORT`, `CLIPCLEAR`, `DPI`, `VIEW`, `TOOLBAR`, `LIVESPELL`, `CHECKINLINE`, `CLEARSPELL`, `AMacro_1`–`AMacro_5`, and `--arexx`).
 
 ## Building
 
 ```sh
-# Run host regression tests + generate assets & Workbench icons
+# Run host regression tests (13/13) + generate assets & Workbench icons
 make host-test icon
 
 # Cross-compile Amiga 68060 executable + icons + support assets
@@ -66,17 +69,24 @@ AiWiter --manual-spell doc.fw                 Disable live spell check (manual)
 AiWiter --check-inline doc.fw                 Run inline UK check & mark errors
 AiWiter --zoom <25..400|fit-width|fit-page> doc.fw
 AiWiter --dpi <36..288> doc.fw                Override screen DPI scaling
+AiWiter --clip-unit <0..9> doc.fw             Select initial IFF clipboard unit
 AiWiter --font path/to.ttf doc.fw             Load TTF/OTF/IF/WB .font (up to 8x)
 AiWiter --wb-font name[:size] doc.fw          Load Intuition/WB font (up to 8x)
 AiWiter --list-fonts                          List loaded bitmap, WB & outline fonts
+AiWiter --import file doc.fw                  Import any text/table/graphic/DT file
+AiWiter --import-gfx image doc.fw             Import PNG/BMP/GIF/PNM/TGA/ILBM/DT
+AiWiter --import-table sheet doc.fw           Import XLSX/ODS/SYLK/DIF/CSV/TSV
 AiWiter --dump out.ppm doc.fw                 Render WYSIWYG workspace to PPM
 AiWiter --stats doc.fw                        Print document statistics
 AiWiter --spell doc.fw                        Run spell check report
 AiWiter --export-pdf out.pdf doc.fw           Export native PDF 1.4
 AiWiter --export-docx out.docx doc.fw         Save as Word .docx (OOXML)
-AiWiter --save-docx out.docx doc.fw           Alias of --export-docx
+AiWiter --export-odt out.odt doc.fw           Save as OpenDocument .odt
 AiWiter --export-rtf out.rtf doc.fw           Save as enhanced RTF
-AiWiter --save-rtf out.rtf doc.fw             Alias of --export-rtf
+AiWiter --export-html out.html doc.fw         Save as HTML5 with inline CSS
+AiWiter --export-md out.md doc.fw             Save as Markdown (GFM tables)
+AiWiter --export-guide out.guide doc.fw       Save as AmigaGuide
+AiWiter --export-csv out.csv doc.fw           Export tables as CSV
 AiWiter --export-ps out.ps doc.fw             Export PostScript Level 2
 AiWiter --export-txt out.txt doc.fw           Export plain ASCII
 AiWiter --export-ftxt out.ftxt doc.fw         Export Amiga IFF FTXT
@@ -99,6 +109,7 @@ AiWiter --help                                Show CLI help
 - `DRAWBAR=YES|NO`
 - `TABBEDBARS=YES|NO`
 - `LIVESPELL=YES|NO`
+- `CLIPUNIT=0..9`
 - `WINMENU=YES|NO`
 - `DOCDRAWER=Documents`
 - `GFXDRAWER=ClipArt`

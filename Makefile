@@ -8,8 +8,10 @@ COMMON_WARN := -Wall -Wextra -fno-strict-aliasing
 AMIGA_FLAGS := -m68060 -m68881 -O2 -std=c99 $(COMMON_WARN) -D__AMIGA__
 HOST_FLAGS  := -O2 -std=c99 -D_DEFAULT_SOURCE $(COMMON_WARN)
 
-CORE_SRC  := src/doc.c src/layout.c src/outline_font.c src/ilbm.c src/io_formats.c \
-             src/export_docs.c src/spell.c src/arexx.c src/render.c src/ui.c
+CORE_SRC  := src/doc.c src/layout.c src/outline_font.c src/zip_codec.c src/ilbm.c \
+             src/io_formats.c src/export_docs.c src/doc_formats.c \
+             src/datatypes_import.c src/clipboard.c src/spell.c src/arexx.c \
+             src/render.c src/ui.c
 AMIGA_SRC := $(CORE_SRC) src/amiga_plat.c src/main.c
 HOST_SRC  := $(CORE_SRC) src/host_plat.c src/main.c
 TEST_SRC  := $(CORE_SRC) src/host_plat.c tests/test_aiwiter.c

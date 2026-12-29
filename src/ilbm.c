@@ -4,13 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Clean-room big-endian IFF FORM ILBM decoder (uncompressed & ByteRun1 PackBits,
- * 1..8 bitplanes with CMAP palette or 24-bit planar).
+/* Clean-room big-endian IFF FORM ILBM / PBM decoder (uncompressed & ByteRun1 PackBits,
+ * 1..8 bitplanes with CMAP palette, 8-bit chunky PBM, or 24-bit planar).
  */
 int fw_ilbm_decode(const uint8_t *data, size_t len, uint32_t **out_argb, int *out_w, int *out_h)
 {
     uint32_t form_len, pos;
-    int w = 0, h = 0, nplanes = 0, masking = 0, comp = 0;
+    int w = 0, h = 0, nplanes = 0, masking = 0, comp = 0, is_pbm = 0;
     const uint8_t *cmap = NULL;
     size_t cmap_len = 0;
     const uint8_t *body = NULL;
@@ -21,7 +21,10 @@ int fw_ilbm_decode(const uint8_t *data, size_t len, uint32_t **out_argb, int *ou
     int y, x, p;
 
     if (!data || len < 12) return 0;
-    if (memcmp(data, "FORM", 4) != 0 || memcmp(data + 8, "ILBM", 4) != 0) return 0;
+    if (memcmp(data, "FORM", 4) != 0) return 0;
+    if (memcmp(data + 8, "ILBM", 4) == 0) is_pbm = 0;
+    else if (memcmp(data + 8, "PBM ", 4) == 0) is_pbm = 1;
+    else return 0;
     form_len = fw_read_be32(data + 4);
     if ((size_t)form_len + 8 > len) form_len = (uint32_t)(len - 8);
 
@@ -51,8 +54,13 @@ int fw_ilbm_decode(const uint8_t *data, size_t len, uint32_t **out_argb, int *ou
         return 0;
     }
 
-    row_bytes = (size_t)(((w + 15) / 16) * 2);
-    plane_stride = row_bytes * (size_t)(nplanes + (masking == 1 ? 1 : 0));
+    if (is_pbm) {
+        row_bytes = (size_t)((w + 1) & ~1);
+        plane_stride = row_bytes;
+    } else {
+        row_bytes = (size_t)(((w + 15) / 16) * 2);
+        plane_stride = row_bytes * (size_t)(nplanes + (masking == 1 ? 1 : 0));
+    }
     needed = plane_stride * (size_t)h;
     raw = (uint8_t *)calloc(1, needed);
     if (!raw) return 0;
@@ -90,9 +98,18 @@ int fw_ilbm_decode(const uint8_t *data, size_t len, uint32_t **out_argb, int *ou
     for (y = 0; y < h; y++) {
         const uint8_t *row_base = raw + (size_t)y * plane_stride;
         for (x = 0; x < w; x++) {
-            int byte_idx = x >> 3;
-            int bit_mask = 0x80 >> (x & 7);
-            if (nplanes == 24) {
+            if (is_pbm) {
+                uint32_t idx = row_base[x];
+                uint32_t r = idx, g = idx, b = idx;
+                if (cmap && (size_t)(idx * 3 + 2) < cmap_len) {
+                    r = cmap[idx * 3 + 0];
+                    g = cmap[idx * 3 + 1];
+                    b = cmap[idx * 3 + 2];
+                }
+                argb[(size_t)y * (size_t)w + (size_t)x] = 0xFF000000U | (r << 16) | (g << 8) | b;
+            } else if (nplanes == 24) {
+                int byte_idx = x >> 3;
+                int bit_mask = 0x80 >> (x & 7);
                 uint32_t r = 0, g = 0, b = 0;
                 for (p = 0; p < 8; p++) {
                     if (row_base[(size_t)p * row_bytes + (size_t)byte_idx] & bit_mask) r |= (1U << p);
@@ -101,6 +118,8 @@ int fw_ilbm_decode(const uint8_t *data, size_t len, uint32_t **out_argb, int *ou
                 }
                 argb[(size_t)y * (size_t)w + (size_t)x] = 0xFF000000U | (r << 16) | (g << 8) | b;
             } else {
+                int byte_idx = x >> 3;
+                int bit_mask = 0x80 >> (x & 7);
                 uint32_t idx = 0;
                 uint32_t r, g, b;
                 for (p = 0; p < nplanes; p++) {
@@ -126,6 +145,120 @@ int fw_ilbm_decode(const uint8_t *data, size_t len, uint32_t **out_argb, int *ou
     *out_argb = argb;
     *out_w = w;
     *out_h = h;
+    return 1;
+}
+
+static void byterun1_encode_row(const uint8_t *src, size_t n, uint8_t **buf, size_t *len, size_t *cap)
+{
+    size_t i = 0;
+    while (i < n) {
+        size_t run = 1;
+        while (i + run < n && src[i + run] == src[i] && run < 128) run++;
+        if (run >= 3) {
+            if (*len + 2 > *cap) {
+                size_t nc = *cap ? *cap * 2 : 4096;
+                uint8_t *nb = (uint8_t *)realloc(*buf, nc);
+                if (!nb) return;
+                *buf = nb; *cap = nc;
+            }
+            (*buf)[(*len)++] = (uint8_t)((257 - (int)run) & 0xFF);
+            (*buf)[(*len)++] = src[i];
+            i += run;
+        } else {
+            size_t start = i, lit = 0;
+            while (i < n && lit < 128) {
+                size_t r = 1;
+                while (i + r < n && src[i + r] == src[i] && r < 3) r++;
+                if (r >= 3 && lit > 0) break;
+                i++;
+                lit++;
+            }
+            if (*len + 1 + lit > *cap) {
+                size_t nc = *cap ? *cap * 2 : 4096;
+                uint8_t *nb;
+                while (nc < *len + 1 + lit) nc *= 2;
+                nb = (uint8_t *)realloc(*buf, nc);
+                if (!nb) return;
+                *buf = nb; *cap = nc;
+            }
+            (*buf)[(*len)++] = (uint8_t)(lit - 1);
+            memcpy(*buf + *len, src + start, lit);
+            *len += lit;
+        }
+    }
+}
+
+/* Encode ARGB32 image as big-endian 24-bit planar ByteRun1 IFF FORM ILBM */
+int fw_ilbm_encode(const uint32_t *argb, int w, int h, uint8_t **out_iff, size_t *out_len)
+{
+    size_t row_bytes;
+    uint8_t *body = NULL;
+    size_t body_len = 0, body_cap = 0;
+    uint8_t *plane = NULL;
+    uint8_t *iff = NULL;
+    uint8_t bmhd[20];
+    size_t form_payload, body_pad, total_len;
+    int y, p, x;
+
+    if (!argb || w <= 0 || h <= 0 || w > 4096 || h > 4096 || !out_iff || !out_len) return 0;
+    *out_iff = NULL;
+    *out_len = 0;
+
+    row_bytes = (size_t)(((w + 15) / 16) * 2);
+    plane = (uint8_t *)malloc(row_bytes);
+    if (!plane) return 0;
+    body_cap = (size_t)w * (size_t)h + 1024;
+    if (body_cap < 4096) body_cap = 4096;
+    body = (uint8_t *)malloc(body_cap);
+    if (!body) { free(plane); return 0; }
+
+    for (y = 0; y < h; y++) {
+        const uint32_t *row = argb + (size_t)y * (size_t)w;
+        for (p = 0; p < 24; p++) {
+            uint8_t shift = (uint8_t)((p < 8) ? (16 + p) : (p < 16 ? (8 + (p - 8)) : (p - 16)));
+            uint32_t mask = 1U << shift;
+            memset(plane, 0, row_bytes);
+            for (x = 0; x < w; x++) {
+                if (row[x] & mask) {
+                    plane[x >> 3] |= (uint8_t)(0x80U >> (x & 7));
+                }
+            }
+            byterun1_encode_row(plane, row_bytes, &body, &body_len, &body_cap);
+        }
+    }
+    free(plane);
+
+    memset(bmhd, 0, sizeof(bmhd));
+    fw_write_be16(bmhd + 0, (uint16_t)w);
+    fw_write_be16(bmhd + 2, (uint16_t)h);
+    bmhd[8] = 24; /* 24-bit planar */
+    bmhd[9] = 0;  /* mskNone */
+    bmhd[10] = 1; /* cmpByteRun1 */
+    bmhd[14] = 10;
+    bmhd[15] = 10;
+    fw_write_be16(bmhd + 16, (uint16_t)w);
+    fw_write_be16(bmhd + 18, (uint16_t)h);
+
+    body_pad = body_len & 1U;
+    form_payload = 4 + (8 + sizeof(bmhd)) + (8 + body_len + body_pad);
+    total_len = 8 + form_payload;
+    iff = (uint8_t *)malloc(total_len);
+    if (!iff) { free(body); return 0; }
+
+    memcpy(iff + 0, "FORM", 4);
+    fw_write_be32(iff + 4, (uint32_t)form_payload);
+    memcpy(iff + 8, "ILBM", 4);
+    memcpy(iff + 12, "BMHD", 4);
+    fw_write_be32(iff + 16, (uint32_t)sizeof(bmhd));
+    memcpy(iff + 20, bmhd, sizeof(bmhd));
+    memcpy(iff + 40, "BODY", 4);
+    fw_write_be32(iff + 44, (uint32_t)body_len);
+    memcpy(iff + 48, body, body_len);
+    if (body_pad) iff[48 + body_len] = 0;
+    free(body);
+
+    *out_iff = iff;
+    *out_len = total_len;
     return 1;
 }
 

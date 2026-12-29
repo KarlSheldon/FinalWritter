@@ -164,8 +164,21 @@ enum {
     FW_DLG_FONT_PICKER,
     FW_DLG_FILE_SAVE_DOCX,
     FW_DLG_FILE_SAVE_RTF,
-    FW_DLG_FILE_EXPORT_PDF
+    FW_DLG_FILE_EXPORT_PDF,
+    FW_DLG_FILE_SAVE_ODT,
+    FW_DLG_FILE_SAVE_HTML,
+    FW_DLG_FILE_SAVE_MD,
+    FW_DLG_FILE_SAVE_GUIDE,
+    FW_DLG_FILE_IMPORT_ANY,
+    FW_DLG_FILE_IMPORT_TEXT,
+    FW_DLG_FILE_IMPORT_TABLE
 };
+
+/* Table row flags stored in FwParaFmt.table_flags (SWRT byte 23) */
+#define FW_TBL_ROW    0x01U
+#define FW_TBL_HEADER 0x02U
+#define FW_TBL_ALT    0x04U
+#define FW_TBL_LAST   0x08U
 
 /* Display zoom fit modes */
 enum {
@@ -184,7 +197,7 @@ enum {
 /* Unified Command IDs (1:1 with menus, toolbar.library tiles, keys & ARexx) */
 enum {
     FW_CMD_NONE = 0,
-    /* Project menu (100..129) */
+    /* Project menu (100..139) */
     FW_CMD_NEW = 101,
     FW_CMD_OPEN,
     FW_CMD_SAVE,
@@ -204,6 +217,13 @@ enum {
     FW_CMD_SAVE_DOCX,
     FW_CMD_SAVE_RTF,
     FW_CMD_EXPORT_PDF,
+    FW_CMD_SAVE_ODT,
+    FW_CMD_SAVE_HTML,
+    FW_CMD_SAVE_MD,
+    FW_CMD_SAVE_GUIDE,
+    FW_CMD_IMPORT_FILE,
+    FW_CMD_IMPORT_TEXT,
+    FW_CMD_IMPORT_TABLE,
 
     /* Edit menu (200..229) */
     FW_CMD_UNDO = 201,
@@ -221,6 +241,9 @@ enum {
     FW_CMD_UPDATE_MERGE,
     FW_CMD_COPY_RULER,
     FW_CMD_PASTE_RULER,
+    FW_CMD_PASTE_PLAIN,
+    FW_CMD_CLIP_UNIT_CYCLE,
+    FW_CMD_CLIP_CLEAR,
 
     /* Page menu (300..329) */
     FW_CMD_VIEW_50 = 301,
@@ -409,7 +432,7 @@ typedef struct FwParaFmt {
     uint8_t style_id;
     uint8_t outline_level; /* 0=body, 1..4 outline level */
     uint8_t tab_count;
-    uint8_t pad;
+    uint8_t table_flags;   /* FW_TBL_* bitflags (SWRT byte 23) */
     FwTabStop tabs[FW_MAX_TABS];
 } FwParaFmt;
 
@@ -487,6 +510,7 @@ typedef struct FwPrefs {
     uint8_t ascii_wrap_cols;
     int32_t screen_dpi_x;
     int32_t screen_dpi_y;
+    uint8_t clip_unit;   /* Amiga clipboard.device unit 0..9 */
     char    doc_drawer[128];
     char    gfx_drawer[128];
     char    macro_drawer[128];
@@ -536,7 +560,12 @@ typedef struct FwDocument {
     int         selected_gfx; /* index in gfx[] or -1 */
     char       *clip_text;
     uint8_t    *clip_attrs;
+    FwTextAttr *clip_attr_defs;
+    int         clip_attr_count;
     int         clip_len;
+    FwGraphic   clip_gfx;
+    int         has_clip_gfx;
+    uint32_t    clip_last_hash;
     FwUndoEntry undo[FW_MAX_UNDO];
     int         undo_top;
     int         undo_count;
@@ -620,6 +649,7 @@ typedef struct FwOptions {
     int  init_fit_mode;
     int  init_dpi_x;
     int  init_dpi_y;
+    int  init_clip_unit;
     const char *extra_fonts[8];
     int  extra_font_count;
     const char *extra_wb_fonts[8];
@@ -629,9 +659,18 @@ typedef struct FwOptions {
     const char *export_ps;
     const char *export_pdf;
     const char *export_docx;
+    const char *export_odt;
+    const char *export_html;
+    const char *export_md;
+    const char *export_guide;
+    const char *export_csv;
     const char *export_txt;
     const char *export_rtf;
     const char *export_ftxt;
+    const char *import_files[8];
+    int  import_file_count;
+    const char *import_table;
+    const char *import_gfx;
     const char *merge_csv;
     const char *merge_out;
     const char *arexx_script;
@@ -799,6 +838,7 @@ int  fw_doc_add_graphic(FwDocument *doc, const FwGraphic *tpl);
 void fw_doc_delete_graphic(FwDocument *doc, int idx);
 void fw_doc_gfx_reorder(FwDocument *doc, int idx, int to_front);
 void fw_doc_expand_text(const FwDocument *doc, int page_num_1based, const char *in, int len, char *out, int out_cap);
+void fw_doc_append_from_doc(FwDocument *dst, const FwDocument *src);
 
 /* Attribute mask bits for fw_doc_apply_attr_to_sel */
 #define FW_AMASK_FONT    0x001
@@ -817,6 +857,7 @@ void fw_doc_expand_text(const FwDocument *doc, int page_num_1based, const char *
 void fw_layout_init(FwLayout *lay);
 void fw_layout_free(FwLayout *lay);
 int32_t fw_measure_char_dp(const FwTextAttr *a, char ch);
+int32_t fw_layout_next_tab_dp(const FwDocument *doc, const FwParagraph *p, int end_col, int tab_idx, int32_t cur_x_dp);
 int32_t fw_measure_text_dp(const FwDocument *doc, const FwParagraph *p, int s, int e, int page_num_1based);
 void fw_layout_compute(FwLayout *lay, const FwDocument *doc);
 int  fw_layout_pos_to_point(const FwLayout *lay, const FwDocument *doc, int sec, int para, int col,
@@ -824,8 +865,37 @@ int  fw_layout_pos_to_point(const FwLayout *lay, const FwDocument *doc, int sec,
 int  fw_layout_point_to_pos(const FwLayout *lay, const FwDocument *doc, int sec, int page, int32_t px_dp, int32_t py_dp,
                             int *out_para, int *out_col);
 
+/* zip_codec.c */
+#define FW_ZIP_MAX_ENTRIES 32
+typedef struct FwZipEntry {
+    char     name[96];
+    uint32_t crc;
+    uint32_t size;
+    uint32_t local_off;
+} FwZipEntry;
+
+typedef struct FwZipWriter {
+    uint8_t   *data;
+    size_t     len;
+    size_t     cap;
+    FwZipEntry entries[FW_ZIP_MAX_ENTRIES];
+    int        count;
+} FwZipWriter;
+
+uint32_t fw_crc32(const uint8_t *data, size_t len);
+int  fw_inflate_raw(const uint8_t *in, size_t in_len, uint8_t **out, size_t *out_len);
+int  fw_zlib_inflate(const uint8_t *in, size_t in_len, uint8_t **out, size_t *out_len);
+int  fw_zip_has_entry(const uint8_t *zip, size_t zlen, const char *entry_name);
+int  fw_zip_read_entry(const uint8_t *zip, size_t zlen, const char *entry_name, uint8_t **out, size_t *out_len);
+int  fw_zip_find_first_prefix(const uint8_t *zip, size_t zlen, const char *prefix, char *out_name, size_t out_cap);
+void fw_zipw_init(FwZipWriter *zw);
+int  fw_zipw_add(FwZipWriter *zw, const char *name, const void *buf, size_t len);
+int  fw_zipw_finish(FwZipWriter *zw, const char *path, char *err, size_t errcap);
+void fw_zipw_free(FwZipWriter *zw);
+
 /* ilbm.c */
 int  fw_ilbm_decode(const uint8_t *data, size_t len, uint32_t **out_argb, int *out_w, int *out_h);
+int  fw_ilbm_encode(const uint32_t *argb, int w, int h, uint8_t **out_iff, size_t *out_len);
 int  fw_ilbm_load_file(const char *path, uint8_t **out_raw, size_t *out_raw_len,
                        uint32_t **out_argb, int *out_w, int *out_h);
 
@@ -837,6 +907,7 @@ int  fw_import_ascii(FwDocument *doc, const char *path, char *err, size_t errcap
 int  fw_export_ascii(const FwDocument *doc, const char *path, int wrap_cols, char *err, size_t errcap);
 int  fw_import_ftxt(FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_export_ftxt(const FwDocument *doc, const char *path, char *err, size_t errcap);
+void fw_insert_ansi_text(FwDocument *doc, const char *txt, size_t len, int parse_styles);
 /* DPI- and zoom-aware coordinate conversions (1 in = 720 dp) */
 static inline int fw_eff_dpi_x(const FwApp *app)
 {
@@ -885,6 +956,61 @@ int  fw_print_merge(const FwDocument *doc, const char *csv_path, const char *out
                     int *out_records, char *err, size_t errcap);
 int  fw_save_prefs(const FwPrefs *prefs, const char *path);
 int  fw_load_prefs(FwPrefs *prefs, const char *path);
+
+/* Shared table grid for spreadsheet & document table import */
+#define FW_TABLE_MAX_ROWS 500
+#define FW_TABLE_MAX_COLS 16
+typedef struct FwTableGrid {
+    char **cells; /* row * max_cols + col */
+    int    rows;
+    int    cols;
+    int    row_cap;
+} FwTableGrid;
+
+void fw_table_init(FwTableGrid *g);
+void fw_table_free(FwTableGrid *g);
+int  fw_table_set_cell(FwTableGrid *g, int row, int col, const char *text);
+const char *fw_table_get_cell(const FwTableGrid *g, int row, int col);
+int  fw_table_insert_grid(FwDocument *doc, const FwTableGrid *g);
+
+/* doc_formats.c */
+int  fw_import_rtf(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_docx(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_odt(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_export_odt(const FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_html(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_export_html(const FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_markdown(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_export_markdown(const FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_amigaguide(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_export_amigaguide(const FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_export_csv(const FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_decode_xml_entities(const char *in, size_t in_len, char *out, size_t out_cap);
+int  fw_utf8_to_latin1(const char *in, size_t in_len, char *out, size_t out_cap);
+uint8_t fw_nearest_color_idx(uint8_t r, uint8_t g, uint8_t b);
+
+/* datatypes_import.c */
+int  fw_image_decode_mem(const uint8_t *data, size_t len, uint32_t **out_argb, int *out_w, int *out_h);
+int  fw_image_load_file(const char *path, uint32_t **out_argb, int *out_w, int *out_h);
+int  fw_import_graphic_file(FwApp *app, const char *path, char *err, size_t errcap);
+int  fw_import_csv_tsv(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_sylk(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_dif(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_xlsx(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_ods(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_table_file(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_text_at_cursor(FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_any_file(FwApp *app, const char *path, int insert_at_cursor, char *err, size_t errcap);
+
+/* clipboard.c */
+int  fw_clip_copy(FwApp *app);
+int  fw_clip_cut(FwApp *app);
+int  fw_clip_paste(FwApp *app, int plain_only);
+void fw_clip_clear(FwApp *app);
+int  fw_clip_import_file(FwApp *app, const char *path, char *err, size_t errcap);
+int  fw_clip_export_file(FwApp *app, const char *path, char *err, size_t errcap);
+int  fw_clip_set_text(FwApp *app, const char *txt);
+int  fw_clip_get_text(FwApp *app, char *out, size_t cap);
 
 /* spell.c */
 void fw_spell_init(FwSpellDict *d);
@@ -958,5 +1084,13 @@ int  fw_plat_run_gui(FwApp *app);
 int  fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs);
 int  fw_plat_file_dialog(FwApp *app, int save_mode, const char *title,
                          const char *init_dir, char *out_path, size_t out_cap);
+int  fw_plat_clip_write(int unit, const uint8_t *iff_data, size_t iff_len);
+int  fw_plat_clip_read(int unit, uint8_t **out_iff, size_t *out_len);
+void fw_plat_clip_clear(int unit);
+int  fw_plat_dt_probe(const char *path, char *group_out, size_t gcap, char *name_out, size_t ncap);
+int  fw_plat_dt_load_picture(const char *path, uint32_t **out_argb, int *out_w, int *out_h);
+int  fw_plat_dt_load_text(const char *path, char **out_text, size_t *out_len);
+int  fw_plat_dt_clip_picture(int unit, uint32_t **out_argb, int *out_w, int *out_h);
+void fw_plat_shutdown(void);
 
 #endif /* AIWITER_FW_H */

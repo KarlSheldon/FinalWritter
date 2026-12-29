@@ -45,88 +45,139 @@ static void join_path(char *out, size_t cap, const char *dir, const char *name)
     }
 }
 
+static int is_file_dlg_id(int dlg_id)
+{
+    return dlg_id == FW_DLG_FILE_OPEN || dlg_id == FW_DLG_FILE_SAVE ||
+           dlg_id == FW_DLG_FILE_SAVE_DOCX || dlg_id == FW_DLG_FILE_SAVE_RTF ||
+           dlg_id == FW_DLG_FILE_SAVE_ODT || dlg_id == FW_DLG_FILE_SAVE_HTML ||
+           dlg_id == FW_DLG_FILE_SAVE_MD || dlg_id == FW_DLG_FILE_SAVE_GUIDE ||
+           dlg_id == FW_DLG_FILE_EXPORT_PDF ||
+           dlg_id == FW_DLG_FILE_IMPORT_ANY || dlg_id == FW_DLG_FILE_IMPORT_TEXT ||
+           dlg_id == FW_DLG_FILE_IMPORT_TABLE ||
+           dlg_id == FW_DLG_FILE_ILBM || dlg_id == FW_DLG_FILE_MERGE ||
+           dlg_id == FW_DLG_FILE_AREXX || dlg_id == FW_DLG_FILE_FONT;
+}
+
+static void exec_file_dlg_choice(FwApp *app, int dlg_id, const char *chosen)
+{
+    char err[128] = "";
+    if (dlg_id == FW_DLG_FILE_OPEN) {
+        if (fw_import_any_file(app, chosen, 0, err, sizeof(err))) {
+            app->layout.dirty = 1; app->cur_page = 0; app->scroll_y = 0;
+            fw_ui_set_status(app, "Opened %s", chosen);
+        } else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_SAVE) {
+        fw_layout_compute(&app->layout, &app->doc);
+        if (fw_save_document_auto(&app->doc, &app->layout, chosen, &app->prefs, err, sizeof(err)))
+            fw_ui_set_status(app, "Saved %s", chosen);
+        else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_SAVE_DOCX) {
+        if (fw_export_docx(&app->doc, chosen, err, sizeof(err))) {
+            fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
+            app->doc.modified = 0;
+            fw_ui_set_status(app, "Saved DOCX: %s", chosen);
+        } else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_SAVE_ODT) {
+        if (fw_export_odt(&app->doc, chosen, err, sizeof(err))) {
+            fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
+            app->doc.modified = 0;
+            fw_ui_set_status(app, "Saved ODT: %s", chosen);
+        } else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_SAVE_RTF) {
+        if (fw_export_rtf(&app->doc, chosen, err, sizeof(err))) {
+            fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
+            app->doc.modified = 0;
+            fw_ui_set_status(app, "Saved RTF: %s", chosen);
+        } else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_SAVE_HTML) {
+        if (fw_export_html(&app->doc, chosen, err, sizeof(err))) {
+            fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
+            app->doc.modified = 0;
+            fw_ui_set_status(app, "Saved HTML: %s", chosen);
+        } else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_SAVE_MD) {
+        if (fw_export_markdown(&app->doc, chosen, err, sizeof(err))) {
+            fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
+            app->doc.modified = 0;
+            fw_ui_set_status(app, "Saved Markdown: %s", chosen);
+        } else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_SAVE_GUIDE) {
+        if (fw_export_amigaguide(&app->doc, chosen, err, sizeof(err))) {
+            fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
+            app->doc.modified = 0;
+            fw_ui_set_status(app, "Saved Guide: %s", chosen);
+        } else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_EXPORT_PDF) {
+        fw_layout_compute(&app->layout, &app->doc);
+        if (fw_export_pdf(&app->doc, &app->layout, chosen, err, sizeof(err)))
+            fw_ui_set_status(app, "Exported PDF: %s", chosen);
+        else fw_ui_set_status(app, "Error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_IMPORT_ANY) {
+        if (fw_import_any_file(app, chosen, 1, err, sizeof(err)))
+            fw_ui_set_status(app, "Imported %s", chosen);
+        else fw_ui_set_status(app, "Import error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_IMPORT_TEXT) {
+        if (fw_import_text_at_cursor(&app->doc, chosen, err, sizeof(err))) {
+            app->layout.dirty = 1;
+            fw_ui_set_status(app, "Inserted text from %s", chosen);
+        } else fw_ui_set_status(app, "Import error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_IMPORT_TABLE) {
+        if (fw_import_table_file(&app->doc, chosen, err, sizeof(err))) {
+            app->layout.dirty = 1;
+            fw_ui_set_status(app, "Inserted table from %s", chosen);
+        } else fw_ui_set_status(app, "Table error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_ILBM) {
+        if (fw_import_graphic_file(app, chosen, err, sizeof(err))) {
+            fw_ui_set_status(app, "Inserted graphic: %s", chosen);
+        } else fw_ui_set_status(app, "Graphic error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_MERGE) {
+        int recs = 0;
+        if (fw_print_merge(&app->doc, chosen, "MergedOutput.txt", 0, &recs, err, sizeof(err)))
+            fw_ui_set_status(app, "Merged %d records -> MergedOutput.txt", recs);
+        else fw_ui_set_status(app, "Merge err: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_AREXX) {
+        char rep[128] = "";
+        fw_arexx_run_script(app, chosen, rep, sizeof(rep));
+        fw_ui_set_status(app, "%s", rep);
+    } else if (dlg_id == FW_DLG_FILE_FONT) {
+        int fid = fw_fonts_open_file(chosen);
+        if (fid >= 0) {
+            FwTextAttr a; memset(&a, 0, sizeof(a));
+            a.font_id = (uint8_t)fid;
+            fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT);
+            app->layout.dirty = 1;
+            fw_ui_set_status(app, "Loaded font: %s", fw_fonts_name(fid));
+        } else {
+            fw_ui_set_status(app, "Failed to load font: %s", chosen);
+        }
+    }
+}
+
 static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const char *def_name)
 {
     char chosen[256] = "";
-    if (app->on_file_dialog && (dlg_id == FW_DLG_FILE_OPEN || dlg_id == FW_DLG_FILE_SAVE ||
-                                dlg_id == FW_DLG_FILE_SAVE_DOCX || dlg_id == FW_DLG_FILE_SAVE_RTF ||
-                                dlg_id == FW_DLG_FILE_EXPORT_PDF ||
-                                dlg_id == FW_DLG_FILE_ILBM || dlg_id == FW_DLG_FILE_MERGE ||
-                                dlg_id == FW_DLG_FILE_AREXX || dlg_id == FW_DLG_FILE_FONT)) {
+    if (app->on_file_dialog && is_file_dlg_id(dlg_id)) {
         int is_save = (dlg_id == FW_DLG_FILE_SAVE || dlg_id == FW_DLG_FILE_SAVE_DOCX ||
-                       dlg_id == FW_DLG_FILE_SAVE_RTF || dlg_id == FW_DLG_FILE_EXPORT_PDF);
-        int rc = app->on_file_dialog(app, is_save,
-                                     dlg_id == FW_DLG_FILE_SAVE ? "Save Document" :
-                                     (dlg_id == FW_DLG_FILE_SAVE_DOCX ? "Save As DOCX" :
-                                     (dlg_id == FW_DLG_FILE_SAVE_RTF ? "Save As RTF" :
-                                     (dlg_id == FW_DLG_FILE_EXPORT_PDF ? "Export PDF" :
-                                     (dlg_id == FW_DLG_FILE_FONT ? "Open Outline Font" : "Select File")))),
-                                     init_dir, chosen, sizeof(chosen));
+                       dlg_id == FW_DLG_FILE_SAVE_ODT || dlg_id == FW_DLG_FILE_SAVE_RTF ||
+                       dlg_id == FW_DLG_FILE_SAVE_HTML || dlg_id == FW_DLG_FILE_SAVE_MD ||
+                       dlg_id == FW_DLG_FILE_SAVE_GUIDE || dlg_id == FW_DLG_FILE_EXPORT_PDF);
+        const char *title =
+            dlg_id == FW_DLG_FILE_SAVE ? "Save Document" :
+            dlg_id == FW_DLG_FILE_SAVE_DOCX ? "Save As DOCX" :
+            dlg_id == FW_DLG_FILE_SAVE_ODT ? "Save As ODT" :
+            dlg_id == FW_DLG_FILE_SAVE_RTF ? "Save As RTF" :
+            dlg_id == FW_DLG_FILE_SAVE_HTML ? "Save As HTML5" :
+            dlg_id == FW_DLG_FILE_SAVE_MD ? "Save As Markdown" :
+            dlg_id == FW_DLG_FILE_SAVE_GUIDE ? "Save As AmigaGuide" :
+            dlg_id == FW_DLG_FILE_EXPORT_PDF ? "Export PDF" :
+            dlg_id == FW_DLG_FILE_IMPORT_ANY ? "Import DataType / File" :
+            dlg_id == FW_DLG_FILE_IMPORT_TEXT ? "Import Text / Document" :
+            dlg_id == FW_DLG_FILE_IMPORT_TABLE ? "Import Table / Spreadsheet" :
+            dlg_id == FW_DLG_FILE_ILBM ? "Insert Graphic (ILBM/PNG/BMP/GIF/DT)" :
+            dlg_id == FW_DLG_FILE_FONT ? "Open Font" : "Select File";
+        int rc = app->on_file_dialog(app, is_save, title, init_dir, chosen, sizeof(chosen));
         if (rc == 1 && chosen[0]) {
-            char err[128] = "";
-            if (dlg_id == FW_DLG_FILE_OPEN) {
-                if (fw_load_document_auto(&app->doc, chosen, err, sizeof(err))) {
-                    app->layout.dirty = 1; app->cur_page = 0; app->scroll_y = 0;
-                    fw_ui_set_status(app, "Opened %s", chosen);
-                } else fw_ui_set_status(app, "Error: %s", err);
-            } else if (dlg_id == FW_DLG_FILE_SAVE) {
-                fw_layout_compute(&app->layout, &app->doc);
-                if (fw_save_document_auto(&app->doc, &app->layout, chosen, &app->prefs, err, sizeof(err)))
-                    fw_ui_set_status(app, "Saved %s", chosen);
-                else fw_ui_set_status(app, "Error: %s", err);
-            } else if (dlg_id == FW_DLG_FILE_SAVE_DOCX) {
-                if (fw_export_docx(&app->doc, chosen, err, sizeof(err))) {
-                    fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
-                    app->doc.modified = 0;
-                    fw_ui_set_status(app, "Saved DOCX: %s", chosen);
-                } else fw_ui_set_status(app, "Error: %s", err);
-            } else if (dlg_id == FW_DLG_FILE_SAVE_RTF) {
-                if (fw_export_rtf(&app->doc, chosen, err, sizeof(err))) {
-                    fw_strlcpy(app->doc.filename, chosen, sizeof(app->doc.filename));
-                    app->doc.modified = 0;
-                    fw_ui_set_status(app, "Saved RTF: %s", chosen);
-                } else fw_ui_set_status(app, "Error: %s", err);
-            } else if (dlg_id == FW_DLG_FILE_EXPORT_PDF) {
-                fw_layout_compute(&app->layout, &app->doc);
-                if (fw_export_pdf(&app->doc, &app->layout, chosen, err, sizeof(err)))
-                    fw_ui_set_status(app, "Exported PDF: %s", chosen);
-                else fw_ui_set_status(app, "Error: %s", err);
-            } else if (dlg_id == FW_DLG_FILE_ILBM) {
-                FwGraphic g;
-                memset(&g, 0, sizeof(g));
-                if (fw_ilbm_load_file(chosen, &g.ilbm_raw, &g.ilbm_raw_len, &g.argb, &g.img_w, &g.img_h)) {
-                    g.type = FW_GFX_ILBM;
-                    g.page_idx = (int8_t)(app->doc.active_sec == FW_SEC_LMASTER ? -1 :
-                                         (app->doc.active_sec == FW_SEC_RMASTER ? -2 : app->cur_page));
-                    g.x = app->doc.setup.margin_left + 120;
-                    g.y = app->doc.setup.margin_top + app->doc.setup.header_h + 120;
-                    g.w = g.img_w * 10; if (g.w > 3200) g.w = 3200;
-                    g.h = g.img_h * 10; if (g.h > 3200) g.h = 3200;
-                    fw_strlcpy(g.ilbm_path, chosen, sizeof(g.ilbm_path));
-                    fw_doc_add_graphic(&app->doc, &g);
-                    fw_ui_set_status(app, "Inserted ILBM %dx%d", g.img_w, g.img_h);
-                } else fw_ui_set_status(app, "Invalid ILBM: %s", chosen);
-            } else if (dlg_id == FW_DLG_FILE_MERGE) {
-                int recs = 0;
-                if (fw_print_merge(&app->doc, chosen, "MergedOutput.txt", 0, &recs, err, sizeof(err)))
-                    fw_ui_set_status(app, "Merged %d records -> MergedOutput.txt", recs);
-                else fw_ui_set_status(app, "Merge err: %s", err);
-            } else if (dlg_id == FW_DLG_FILE_AREXX) {
-                char rep[128] = "";
-                fw_arexx_run_script(app, chosen, rep, sizeof(rep));
-                fw_ui_set_status(app, "%s", rep);
-            } else if (dlg_id == FW_DLG_FILE_FONT) {
-                int fid = fw_fonts_open_file(chosen);
-                if (fid >= 0) {
-                    FwTextAttr a; memset(&a, 0, sizeof(a));
-                    a.font_id = (uint8_t)fid;
-                    fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT);
-                    app->layout.dirty = 1;
-                    fw_ui_set_status(app, "Loaded font: %s", fw_fonts_name(fid));
-                } else {
-                    fw_ui_set_status(app, "Failed to load font: %s", chosen);
-                }
-            }
+            exec_file_dlg_choice(app, dlg_id, chosen);
             fw_ui_sync_chrome(app);
             return;
         }
@@ -178,12 +229,17 @@ static void populate_opt_dlg(FwApp *app)
     } else if (app->dlg_id == FW_DLG_PRINT) {
         fw_strlcpy(app->dlg_items[0], "Export PDF -> output.pdf", 48);
         fw_strlcpy(app->dlg_items[1], "Save As Word (.docx) -> output.docx", 48);
-        fw_strlcpy(app->dlg_items[2], "Save As RTF -> output.rtf", 48);
-        fw_strlcpy(app->dlg_items[3], "Export PostScript -> output.ps", 48);
-        fw_strlcpy(app->dlg_items[4], "Export Plain ASCII -> output.txt", 48);
-        fw_strlcpy(app->dlg_items[5], "Export IFF FTXT -> output.ftxt", 48);
-        fw_strlcpy(app->dlg_items[6], "Print Merge (open CSV...)", 48);
-        app->dlg_item_count = 7;
+        fw_strlcpy(app->dlg_items[2], "Save As OpenDocument (.odt) -> output.odt", 48);
+        fw_strlcpy(app->dlg_items[3], "Save As RTF -> output.rtf", 48);
+        fw_strlcpy(app->dlg_items[4], "Save As HTML5 -> output.html", 48);
+        fw_strlcpy(app->dlg_items[5], "Save As Markdown -> output.md", 48);
+        fw_strlcpy(app->dlg_items[6], "Save As AmigaGuide -> output.guide", 48);
+        fw_strlcpy(app->dlg_items[7], "Export PostScript -> output.ps", 48);
+        fw_strlcpy(app->dlg_items[8], "Export Plain ASCII -> output.txt", 48);
+        fw_strlcpy(app->dlg_items[9], "Export IFF FTXT -> output.ftxt", 48);
+        fw_strlcpy(app->dlg_items[10], "Export Table CSV -> output.csv", 48);
+        fw_strlcpy(app->dlg_items[11], "Print Merge (open CSV...)", 48);
+        app->dlg_item_count = 12;
     } else if (app->dlg_id == FW_DLG_PREFS) {
         FwPrefs *p = &app->prefs;
         snprintf(app->dlg_items[0], 48, "Units: %s", p->units == 1 ? "cm" : (p->units == 2 ? "Points" : "Inches"));
@@ -196,7 +252,8 @@ static void populate_opt_dlg(FwApp *app)
                  p->screen_dpi_x != p->screen_dpi_y ? " (AGA 2:1)" : (p->screen_dpi_x == 144 ? " (HiDPI)" : (p->screen_dpi_x == 96 ? " (RTG)" : " (Classic)")));
         snprintf(app->dlg_items[7], 48, "Toolbar Layout: %s", p->tabbed_toolbars ? "Tabbed (1 row)" : "Stacked");
         snprintf(app->dlg_items[8], 48, "UK Spell: %s", p->live_spell ? "Live (while working)" : "Manual (after work)");
-        app->dlg_item_count = 9;
+        snprintf(app->dlg_items[9], 48, "Clipboard Unit: %d (Amiga clip)", (int)p->clip_unit);
+        app->dlg_item_count = 10;
     } else if (app->dlg_id == FW_DLG_STYLES) {
         for (i = 0; i < app->doc.style_count && i < 8; i++) {
             snprintf(app->dlg_items[i], 48, "Apply: %s (%dpt)", app->doc.styles[i].name, (int)app->doc.styles[i].attr.size_pt);
@@ -324,6 +381,27 @@ int fw_exec_command(FwApp *app, int cmd_id)
         case FW_CMD_SAVE_RTF:
             open_file_dlg(app, FW_DLG_FILE_SAVE_RTF, app->prefs.doc_drawer, "Document.rtf");
             break;
+        case FW_CMD_SAVE_ODT:
+            open_file_dlg(app, FW_DLG_FILE_SAVE_ODT, app->prefs.doc_drawer, "Document.odt");
+            break;
+        case FW_CMD_SAVE_HTML:
+            open_file_dlg(app, FW_DLG_FILE_SAVE_HTML, app->prefs.doc_drawer, "Document.html");
+            break;
+        case FW_CMD_SAVE_MD:
+            open_file_dlg(app, FW_DLG_FILE_SAVE_MD, app->prefs.doc_drawer, "Document.md");
+            break;
+        case FW_CMD_SAVE_GUIDE:
+            open_file_dlg(app, FW_DLG_FILE_SAVE_GUIDE, app->prefs.doc_drawer, "Document.guide");
+            break;
+        case FW_CMD_IMPORT_FILE:
+            open_file_dlg(app, FW_DLG_FILE_IMPORT_ANY, app->prefs.doc_drawer, "");
+            break;
+        case FW_CMD_IMPORT_TEXT:
+            open_file_dlg(app, FW_DLG_FILE_IMPORT_TEXT, app->prefs.doc_drawer, "");
+            break;
+        case FW_CMD_IMPORT_TABLE:
+            open_file_dlg(app, FW_DLG_FILE_IMPORT_TABLE, app->prefs.doc_drawer, "");
+            break;
         case FW_CMD_EXPORT_PDF:
             open_file_dlg(app, FW_DLG_FILE_EXPORT_PDF, app->prefs.doc_drawer, "Document.pdf");
             break;
@@ -366,11 +444,19 @@ int fw_exec_command(FwApp *app, int cmd_id)
             else fw_ui_set_status(app, "Nothing to undo");
             break;
         case FW_CMD_CUT:
-            fw_doc_cut(&app->doc); app->layout.dirty = 1; fw_ui_set_status(app, "Cut to clipboard"); break;
+            fw_clip_cut(app); break;
         case FW_CMD_COPY:
-            fw_doc_copy(&app->doc); fw_ui_set_status(app, "Copied to clipboard"); break;
+            fw_clip_copy(app); break;
         case FW_CMD_PASTE:
-            fw_doc_paste(&app->doc); app->layout.dirty = 1; fw_ui_set_status(app, "Pasted from clipboard"); break;
+            fw_clip_paste(app, 0); break;
+        case FW_CMD_PASTE_PLAIN:
+            fw_clip_paste(app, 1); break;
+        case FW_CMD_CLIP_UNIT_CYCLE:
+            app->prefs.clip_unit = (uint8_t)((app->prefs.clip_unit + 1) % 10);
+            fw_ui_set_status(app, "Clipboard unit: %d", (int)app->prefs.clip_unit);
+            break;
+        case FW_CMD_CLIP_CLEAR:
+            fw_clip_clear(app); break;
         case FW_CMD_CLEAR:
             if (app->doc.sel_active) { fw_doc_push_undo(&app->doc); fw_doc_delete_selection(&app->doc); app->layout.dirty = 1; }
             break;
@@ -675,11 +761,7 @@ static void handle_dlg_hit(FwApp *app, int param)
     char err[128] = "";
     if (param == 99) { app->dlg_id = FW_DLG_NONE; app->dirty_render = 1; return; }
 
-    if (app->dlg_id == FW_DLG_FILE_OPEN || app->dlg_id == FW_DLG_FILE_SAVE ||
-        app->dlg_id == FW_DLG_FILE_SAVE_DOCX || app->dlg_id == FW_DLG_FILE_SAVE_RTF ||
-        app->dlg_id == FW_DLG_FILE_EXPORT_PDF ||
-        app->dlg_id == FW_DLG_FILE_ILBM || app->dlg_id == FW_DLG_FILE_MERGE ||
-        app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_FONT) {
+    if (is_file_dlg_id(app->dlg_id)) {
         if (param >= 100) {
             int idx = param - 100;
             if (idx >= 0 && idx < app->dlg_file_count) {
@@ -700,64 +782,7 @@ static void handle_dlg_hit(FwApp *app, int param)
         } else if (param == 1 && app->dlg_buf1[0]) {
             char full[512];
             join_path(full, sizeof(full), app->dlg_dir, app->dlg_buf1);
-            if (app->dlg_id == FW_DLG_FILE_OPEN) {
-                if (fw_load_document_auto(&app->doc, full, err, sizeof(err))) {
-                    app->layout.dirty = 1; app->cur_page = 0; app->scroll_y = 0;
-                    fw_ui_set_status(app, "Opened %s", full);
-                } else fw_ui_set_status(app, "Error: %s", err);
-            } else if (app->dlg_id == FW_DLG_FILE_SAVE) {
-                fw_layout_compute(&app->layout, &app->doc);
-                if (fw_save_document_auto(&app->doc, &app->layout, full, &app->prefs, err, sizeof(err)))
-                    fw_ui_set_status(app, "Saved %s", full);
-                else fw_ui_set_status(app, "Error: %s", err);
-            } else if (app->dlg_id == FW_DLG_FILE_SAVE_DOCX) {
-                if (fw_export_docx(&app->doc, full, err, sizeof(err))) {
-                    fw_strlcpy(app->doc.filename, full, sizeof(app->doc.filename));
-                    app->doc.modified = 0;
-                    fw_ui_set_status(app, "Saved DOCX: %s", full);
-                } else fw_ui_set_status(app, "Error: %s", err);
-            } else if (app->dlg_id == FW_DLG_FILE_SAVE_RTF) {
-                if (fw_export_rtf(&app->doc, full, err, sizeof(err))) {
-                    fw_strlcpy(app->doc.filename, full, sizeof(app->doc.filename));
-                    app->doc.modified = 0;
-                    fw_ui_set_status(app, "Saved RTF: %s", full);
-                } else fw_ui_set_status(app, "Error: %s", err);
-            } else if (app->dlg_id == FW_DLG_FILE_EXPORT_PDF) {
-                fw_layout_compute(&app->layout, &app->doc);
-                if (fw_export_pdf(&app->doc, &app->layout, full, err, sizeof(err)))
-                    fw_ui_set_status(app, "Exported PDF: %s", full);
-                else fw_ui_set_status(app, "Error: %s", err);
-            } else if (app->dlg_id == FW_DLG_FILE_ILBM) {
-                FwGraphic g; memset(&g, 0, sizeof(g));
-                if (fw_ilbm_load_file(full, &g.ilbm_raw, &g.ilbm_raw_len, &g.argb, &g.img_w, &g.img_h)) {
-                    g.type = FW_GFX_ILBM; g.page_idx = (int8_t)app->cur_page;
-                    g.x = app->doc.setup.margin_left + 120;
-                    g.y = app->doc.setup.margin_top + app->doc.setup.header_h + 120;
-                    g.w = g.img_w * 10; g.h = g.img_h * 10;
-                    fw_strlcpy(g.ilbm_path, full, sizeof(g.ilbm_path));
-                    fw_doc_add_graphic(&app->doc, &g);
-                    fw_ui_set_status(app, "Inserted ILBM %dx%d", g.img_w, g.img_h);
-                }
-            } else if (app->dlg_id == FW_DLG_FILE_MERGE) {
-                int recs = 0;
-                fw_print_merge(&app->doc, full, "MergedOutput.txt", 0, &recs, err, sizeof(err));
-                fw_ui_set_status(app, "Merged %d records", recs);
-            } else if (app->dlg_id == FW_DLG_FILE_AREXX) {
-                char rep[128] = "";
-                fw_arexx_run_script(app, full, rep, sizeof(rep));
-                fw_ui_set_status(app, "%s", rep);
-            } else if (app->dlg_id == FW_DLG_FILE_FONT) {
-                int fid = fw_fonts_open_file(full);
-                if (fid >= 0) {
-                    FwTextAttr a; memset(&a, 0, sizeof(a));
-                    a.font_id = (uint8_t)fid;
-                    fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT);
-                    app->layout.dirty = 1;
-                    fw_ui_set_status(app, "Loaded font: %s", fw_fonts_name(fid));
-                } else {
-                    fw_ui_set_status(app, "Failed to load font: %s", full);
-                }
-            }
+            exec_file_dlg_choice(app, app->dlg_id, full);
             app->dlg_id = FW_DLG_NONE;
             fw_ui_sync_chrome(app);
         }
@@ -872,11 +897,20 @@ static void handle_dlg_hit(FwApp *app, int param)
     } else if (app->dlg_id == FW_DLG_PRINT) {
         if (param == 100) fw_exec_command(app, FW_CMD_EXPORT_PDF);
         else if (param == 101) fw_exec_command(app, FW_CMD_SAVE_DOCX);
-        else if (param == 102) fw_exec_command(app, FW_CMD_SAVE_RTF);
-        else if (param == 103) fw_exec_command(app, FW_CMD_EXPORT_PS);
-        else if (param == 104) fw_exec_command(app, FW_CMD_EXPORT_ASCII);
-        else if (param == 105) fw_exec_command(app, FW_CMD_EXPORT_FTXT);
-        else if (param == 106) fw_exec_command(app, FW_CMD_PRINT_MERGE);
+        else if (param == 102) fw_exec_command(app, FW_CMD_SAVE_ODT);
+        else if (param == 103) fw_exec_command(app, FW_CMD_SAVE_RTF);
+        else if (param == 104) fw_exec_command(app, FW_CMD_SAVE_HTML);
+        else if (param == 105) fw_exec_command(app, FW_CMD_SAVE_MD);
+        else if (param == 106) fw_exec_command(app, FW_CMD_SAVE_GUIDE);
+        else if (param == 107) fw_exec_command(app, FW_CMD_EXPORT_PS);
+        else if (param == 108) fw_exec_command(app, FW_CMD_EXPORT_ASCII);
+        else if (param == 109) fw_exec_command(app, FW_CMD_EXPORT_FTXT);
+        else if (param == 110) {
+            if (fw_export_csv(&app->doc, "output.csv", err, sizeof(err)))
+                fw_ui_set_status(app, "Exported CSV -> output.csv");
+            else
+                fw_ui_set_status(app, "CSV export error: %s", err);
+        } else if (param == 111) fw_exec_command(app, FW_CMD_PRINT_MERGE);
         if (app->dlg_id == FW_DLG_PRINT) app->dlg_id = FW_DLG_NONE;
     } else if (app->dlg_id == FW_DLG_PREFS) {
         if (param == 1) app->dlg_id = FW_DLG_NONE;
@@ -889,6 +923,7 @@ static void handle_dlg_hit(FwApp *app, int param)
         else if (param == 106) fw_exec_command(app, FW_CMD_DPI_CYCLE);
         else if (param == 107) fw_exec_command(app, FW_CMD_TOGGLE_TB_TABBED);
         else if (param == 108) fw_exec_command(app, FW_CMD_TOGGLE_LIVE_SPELL);
+        else if (param == 109) fw_exec_command(app, FW_CMD_CLIP_UNIT_CYCLE);
         if (app->dlg_id == FW_DLG_PREFS) populate_opt_dlg(app);
     } else if (app->dlg_id == FW_DLG_STYLES) {
         if (param >= 100 && param - 100 < app->doc.style_count) {
@@ -1124,6 +1159,8 @@ void fw_ui_key_down(FwApp *app, int ch, int special_key, int shift, int ctrl, in
         switch (lc) {
             case 'n': fw_exec_command(app, FW_CMD_NEW); return;
             case 'o': fw_exec_command(app, FW_CMD_OPEN); return;
+            case 'e': fw_exec_command(app, FW_CMD_IMPORT_FILE); return;
+            case 't': fw_exec_command(app, FW_CMD_IMPORT_TABLE); return;
             case 's': fw_exec_command(app, FW_CMD_SAVE); return;
             case 'w': fw_exec_command(app, FW_CMD_SAVEAS); return;
             case 'p': fw_exec_command(app, FW_CMD_PRINT); return;

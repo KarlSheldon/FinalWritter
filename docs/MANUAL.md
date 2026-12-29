@@ -40,31 +40,44 @@ AiWiter includes an inline **UK English** spell checker backed by `Dictionaries/
 
 | Menu | Commands |
 | --- | --- |
-| **Project** | New, Open, Save (extension-aware), Save As, Save As DOCX…, Save As RTF…, Export PDF…, Export ASCII/FTXT/PS, Print, Print Merge, Page Setup, Preferences, About, Quit |
-| **Edit** | Undo, Cut, Copy, Paste, Clear, Select All, Insert Date/Time/Page #/Merge Field, Update Date/Time, Copy Ruler, Paste Ruler |
+| **Project** | New, Open, Save (extension-aware), Save As, Save As Format (DOCX, ODT, RTF, HTML5, Markdown, AmigaGuide), Export (PDF, PostScript, ASCII, IFF FTXT, CSV), Import (Any/DataType, Text/Document, Table/Spreadsheet), Print, Print Merge, Page Setup, Preferences, About, Quit |
+| **Edit** | Undo, Cut, Copy, Paste, Paste Plain Text, Clipboard Unit (0-9), Clear Clipboard, Clear, Select All, Insert Date/Time/Page #/Merge Field, Update Date/Time, Copy Ruler, Paste Ruler |
 | **Page** | Fit Page Width, Fit Whole Page, View 25%–400%, Insert/Remove Page Break, Go To Page, Body/Left Master/Right Master/Header/Footer, Cycle Rulers |
 | **Toolbars** | Tabbed Toolbars (1 row/tab), Action Toolbar, Format Toolbar, Drawing Toolbar (independent checkmarks), Show All Toolbars, Hide All Toolbars |
 | **Text** | Open Font…, Font Picker…, Workbench Font… (`-`), SoftSerif/SoftSans/Topaz/Courier, Normal/Bold/Italic/Underline/StrikeThru, Type Specs, Paragraph & Tabs |
-| **Graphics** | Insert ILBM, Settings, Bring To Front, Send To Back, Lock, Unlock, Delete Object |
+| **Graphics** | Insert Graphic… (ILBM/PNG/BMP/GIF/PNM/TGA/DT), Insert Table/Sheet… (XLSX/ODS/SYLK/DIF/CSV/TSV), Settings, Bring To Front, Send To Back, Lock, Unlock, Delete Object |
 | **Extras** | Find, Replace, Speller (`F7`), Check Spelling Inline, Clear Spell Marks, Live Spell Check (UK), Thesaurus, Sort Ascending/Descending, Statistics, Help (`F1`) |
 | **Styles** | Define, No Style, Body Text, Headline, Subhead 1, Subhead 2, Promote/Demote Outline |
 | **ARexx** | Other…, `AMacro_1`–`AMacro_5` |
 
-## 3. Supported File Formats
+## 3. Supported File Formats, DataTypes & Full Clipboard
 
-- **IFF `FORM SWRT`** (`.fw`): Native big-endian format storing `FVER`, `DOCP`, `FONT` (portable font table with name/path remapping), `STYL`, `ATTR`, `SECT` (Body, Left/Right Master, Header, Footer), and `GRFX` (vector objects + embedded raw IFF ILBM).
-- **PDF 1.4** (`.pdf`): Native vector & raster PDF writer with exact `xref` table, Base-14 Type 1 fonts (`WinAnsiEncoding`), full justification/kerning, shapes (lines/arrowheads, boxes, cubic-Bezier ovals), and 24-bit RGB Image XObjects for embedded ILBM graphics.
-- **Microsoft Word OOXML** (`.docx`): Pure C99 IEEE 802.3 CRC-32 + ZIP 2.0 store archive containing 9 OOXML parts (`[Content_Types].xml`, `_rels/.rels`, `docProps/core.xml`, `docProps/app.xml`, `word/_rels/document.xml.rels`, `word/styles.xml`, `word/header1.xml`, `word/footer1.xml`, `word/document.xml`) with XML escaping, Latin-1→UTF-8, paragraph/run styling, tabs, headers/footers, and section properties.
-- **Enhanced RTF** (`.rtf`): Dynamic `{\fonttbl}`, 8-entry `{\colortbl}`, `\paperw\paperh\margl\margr\margt\margb\landscape\cols`, `{\header}`/`{\footer}` (with `\chpgn`), and full paragraph/run formatting.
-- **IFF `FORM FTXT`**: Standard Amiga clipboard/text exchange (`CHRS`).
-- **IFF `FORM ILBM`**: 1–8 bitplane CMAP + ByteRun1 PackBits + 24-bit planar images (bilinear scaled in WYSIWYG view).
-- **Plain ASCII**: Configurable column-wrap export and paragraph import.
-- **PostScript Level 2**: Complete printable output including fonts, rules, boxes, ovals, and embedded grayscale ILBM images.
-- **CSV Print Merge**: Header row defines merge field names expanded for each record (`\x01MERGE:FieldName\x02`).
+### Document Load & Save
+- **IFF `FORM SWRT`** (`.fw`): Native big-endian format storing `FVER`, `DOCP`, `FONT` (portable font table with name/path remapping), `STYL`, `ATTR`, `SECT` (Body, Left/Right Master, Header, Footer, plus `table_flags` in byte 23), and `GRFX` (vector objects + embedded raw IFF ILBM).
+- **Microsoft Word OOXML** (`.docx`): Import (Store + RFC 1951 DEFLATE, headers/footers, styles, `<w:tbl>` tables) & Export (ZIP archive with 9 OOXML parts + `<w:tbl>`).
+- **OpenDocument Text** (`.odt`): Import & Export (`content.xml`, styles, tables).
+- **Enhanced RTF** (`.rtf`): Import & Export (dynamic `{\fonttbl}`, `{\colortbl}`, page setup, `\header`/`\footer`, `\trowd` tables, `\'XX`, `\uN`).
+- **HTML5** (`.html`/`.htm`): Import & Export (inline CSS styling, headings, `<table>`).
+- **Markdown** (`.md`): Import & Export (headings, bold/italic, GFM pipe tables).
+- **AmigaGuide** (`.guide`): Import & Export (nodes, text attributes).
+- **PDF 1.4** (`.pdf`): Export with exact `xref` table, Base-14 Type 1 fonts (`WinAnsiEncoding`), shaded/bordered tables, vector shapes, and 24-bit RGB Image XObjects.
+- **IFF `FORM FTXT`**: Standard Amiga clipboard/text exchange (`CHRS` with ANSI SGR bold/italic/underline/color import).
+- **Plain ASCII (`.txt`)**, **CSV (`.csv`)**, **PostScript Level 2 (`.ps`)**, and **CSV Print Merge**.
+
+### Graphics & Spreadsheet/Table DataTypes Importers
+- **Graphics** (`datatypes.library` `GID_PICTURE` fallback + built-in decoders): **IFF ILBM** (1–8b CMAP + ByteRun1 + 24-bit), **IFF PBM** (8-bit chunky), **PNG** (Gray/RGB/Indexed/GA/RGBA + `tRNS`), **BMP** (1/4/8/24/32-bit BI_RGB), **GIF** (GIF87a/89a LZW + transparency + interlace), **PNM** (P1–P6), **TGA** (types 2/3/10/11). Encodes to 24-bit ByteRun1 `FORM ILBM` on insert (`ClipArt/AmigaChart.png`, `AmigaBadge.bmp`, `AmigaStar.gif`).
+- **Spreadsheets & Tables**: **XLSX** (DEFLATE OOXML `sharedStrings.xml` + sheet XML), **ODS** (DEFLATE OpenDocument with `table:number-columns-repeated`), **SYLK** (`.slk`), **DIF** (`.dif`), **CSV**, and **TSV** (`Documents/BudgetQ4.{csv,slk,dif,xlsx,ods}`, `Documents/ImportShowcase.fw`). Auto-computes column widths, shaded headers, alternating rows, borders, and right-aligned numeric tabs.
+- **Text DataTypes fallback**: Native `datatypes.library` (`GID_TEXT`) for unrecognized text-bearing files on AmigaOS.
+
+### Full IFF Clipboard (`iffparse.library`, Units 0–9)
+- Rich text Copy/Cut/Paste via `FORM FTXT` (`CHRS` + `AWRT` rich attributes), preserving formatting across documents.
+- **Paste Plain Text** strips formatting and inserts at the current text attributes.
+- Graphics Copy/Cut/Paste via `FORM ILBM` (with `DTST_CLIPBOARD` picture fallback on AmigaOS).
+- Select active clipboard unit `0–9` via **Edit → Clipboard Unit (0-9)**, **Project → Preferences**, `CLIP_UNIT` in `Prefs/AiWiter.prefs`, `CLIPUNIT` ToolType, `--clip-unit <0..9>`, or ARexx `CLIPUNIT`.
 
 ## 4. ARexx Commands (RC: 0=OK, 5=Warn, 10=Fail, 20=Args, 100=Unknown)
 
-`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `WBFONT <name> [size]`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `LIVESPELL <ON|OFF|TOGGLE>`, `CHECKINLINE`, `CLEARSPELL`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
+`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTODT|SAVEODT <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTHTML|SAVEHTML <file>`, `EXPORTMD|SAVEMD <file>`, `EXPORTGUIDE|SAVEGUIDE <file>`, `EXPORTCSV <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `IMPORT <file>`, `IMPORTTEXT <file>`, `IMPORTGFX <file>`, `IMPORTTABLE <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `PASTEPLAIN`, `CLIPUNIT [0..9]`, `CLIPCOPYTEXT <text>`, `CLIPGETTEXT`, `CLIPIMPORT <file>`, `CLIPEXPORT <file>`, `CLIPCLEAR`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `WBFONT <name> [size]`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `LIVESPELL <ON|OFF|TOGGLE>`, `CHECKINLINE`, `CLEARSPELL`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
 
 ## 5. Cursor Key Functions
 
@@ -81,4 +94,4 @@ AiWiter includes an inline **UK English** spell checker backed by `Dictionaries/
 
 ## 6. Keyboard Shortcuts (Right-Amiga)
 
-`N` New · `O` Open · `S` Save · `W` Save As · `P` Print · `Q` Quit · `Z` Undo · `X` Cut · `C` Copy · `V` Paste · `A` Select All · `B` Bold · `I` Italic · `U` Underline · `F` Find · `R` Replace · `L` Page Break · `G` Go To Page · `J` Bring Front · `K` Send Back · `0` Copy Ruler · `1` Paste Ruler · `3` Insert Date · `5` Insert Time · `7` Insert Page # · `=` Open Font · `-` Workbench Font · `[` Speller · `]` Thesaurus · `F1` Help · `F5` Statistics · `F7` Speller.
+`N` New · `O` Open · `E` Import File/DataType · `T` Import Table/Sheet · `S` Save · `W` Save As · `P` Print · `Q` Quit · `Z` Undo · `X` Cut · `C` Copy · `V` Paste · `A` Select All · `B` Bold · `I` Italic · `U` Underline · `F` Find · `R` Replace · `L` Page Break · `G` Go To Page · `J` Bring Front · `K` Send Back · `0` Copy Ruler · `1` Paste Ruler · `3` Insert Date · `5` Insert Time · `7` Insert Page # · `=` Open Font · `-` Workbench Font · `[` Speller · `]` Thesaurus · `F1` Help · `F5` Statistics · `F7` Speller.

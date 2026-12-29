@@ -94,4 +94,112 @@ int fw_plat_run_gui(FwApp *app)
     return 0;
 }
 
+typedef struct HostClipSlot {
+    uint8_t *data;
+    size_t   len;
+} HostClipSlot;
+
+static HostClipSlot g_host_clip[10];
+
+int fw_plat_clip_write(int unit, const uint8_t *iff_data, size_t iff_len)
+{
+    const char *env_path = getenv("AIWITER_CLIP_FILE");
+    if (unit < 0 || unit > 9) unit = 0;
+    free(g_host_clip[unit].data);
+    g_host_clip[unit].data = NULL;
+    g_host_clip[unit].len = 0;
+    if (!iff_data || iff_len == 0) return 1;
+    g_host_clip[unit].data = (uint8_t *)malloc(iff_len);
+    if (!g_host_clip[unit].data) return 0;
+    memcpy(g_host_clip[unit].data, iff_data, iff_len);
+    g_host_clip[unit].len = iff_len;
+    if (env_path && env_path[0] && unit == 0) {
+        FILE *fp = fopen(env_path, "wb");
+        if (fp) { fwrite(iff_data, 1, iff_len, fp); fclose(fp); }
+    }
+    return 1;
+}
+
+int fw_plat_clip_read(int unit, uint8_t **out_iff, size_t *out_len)
+{
+    const char *env_path = getenv("AIWITER_CLIP_FILE");
+    if (!out_iff || !out_len) return 0;
+    *out_iff = NULL;
+    *out_len = 0;
+    if (unit < 0 || unit > 9) unit = 0;
+    if (g_host_clip[unit].data && g_host_clip[unit].len > 0) {
+        uint8_t *cp = (uint8_t *)malloc(g_host_clip[unit].len);
+        if (!cp) return 0;
+        memcpy(cp, g_host_clip[unit].data, g_host_clip[unit].len);
+        *out_iff = cp;
+        *out_len = g_host_clip[unit].len;
+        return 1;
+    }
+    if (env_path && env_path[0] && unit == 0) {
+        FILE *fp = fopen(env_path, "rb");
+        if (fp) {
+            long sz;
+            fseek(fp, 0, SEEK_END);
+            sz = ftell(fp);
+            fseek(fp, 0, SEEK_SET);
+            if (sz > 0 && sz <= 8 * 1024 * 1024) {
+                uint8_t *buf = (uint8_t *)malloc((size_t)sz);
+                if (buf && fread(buf, 1, (size_t)sz, fp) == (size_t)sz) {
+                    fclose(fp);
+                    *out_iff = buf;
+                    *out_len = (size_t)sz;
+                    return 1;
+                }
+                free(buf);
+            }
+            fclose(fp);
+        }
+    }
+    return 0;
+}
+
+void fw_plat_clip_clear(int unit)
+{
+    if (unit < 0 || unit > 9) unit = 0;
+    free(g_host_clip[unit].data);
+    g_host_clip[unit].data = NULL;
+    g_host_clip[unit].len = 0;
+}
+
+int fw_plat_dt_probe(const char *path, char *group_out, size_t gcap, char *name_out, size_t ncap)
+{
+    (void)path;
+    if (group_out && gcap) group_out[0] = '\0';
+    if (name_out && ncap) name_out[0] = '\0';
+    return 0;
+}
+
+int fw_plat_dt_load_picture(const char *path, uint32_t **out_argb, int *out_w, int *out_h)
+{
+    (void)path; (void)out_argb; (void)out_w; (void)out_h;
+    return 0;
+}
+
+int fw_plat_dt_load_text(const char *path, char **out_text, size_t *out_len)
+{
+    (void)path; (void)out_text; (void)out_len;
+    return 0;
+}
+
+int fw_plat_dt_clip_picture(int unit, uint32_t **out_argb, int *out_w, int *out_h)
+{
+    (void)unit; (void)out_argb; (void)out_w; (void)out_h;
+    return 0;
+}
+
+void fw_plat_shutdown(void)
+{
+    int i;
+    for (i = 0; i < 10; i++) {
+        free(g_host_clip[i].data);
+        g_host_clip[i].data = NULL;
+        g_host_clip[i].len = 0;
+    }
+}
+
 #endif /* !__AMIGA__ */

@@ -93,7 +93,7 @@ static void write_pfmt(FwBuf *b, const FwParaFmt *f)
     buf_u8(b, f->style_id);
     buf_u8(b, f->outline_level);
     buf_u8(b, f->tab_count);
-    buf_u8(b, 0);
+    buf_u8(b, f->table_flags);
     for (i = 0; i < f->tab_count && i < FW_MAX_TABS; i++) {
         buf_be32s(b, f->tabs[i].pos_dp);
         buf_u8(b, f->tabs[i].align);
@@ -118,6 +118,7 @@ static int read_pfmt(const uint8_t *p, size_t avail, FwParaFmt *f, size_t *consu
     f->style_id          = p[20];
     f->outline_level     = p[21];
     f->tab_count         = p[22] <= FW_MAX_TABS ? p[22] : FW_MAX_TABS;
+    f->table_flags       = p[23];
     need += (size_t)f->tab_count * 6;
     if (avail < need) return 0;
     for (i = 0; i < f->tab_count; i++) {
@@ -519,6 +520,113 @@ int fw_load_swrt(FwDocument *doc, const char *path, char *err, size_t errcap)
     return 1;
 }
 
+static int io_ends_with_ci(const char *path, const char *ext)
+{
+    size_t pl, el;
+    if (!path || !ext) return 0;
+    pl = strlen(path);
+    el = strlen(ext);
+    if (pl < el) return 0;
+    return fw_strcasecmp(path + pl - el, ext) == 0;
+}
+
+void fw_insert_ansi_text(FwDocument *doc, const char *txt, size_t len, int parse_styles)
+{
+    FwTextAttr base_attr;
+    size_t i = 0;
+    if (!doc || !txt || len == 0) return;
+    /* Skip UTF-8 BOM if present */
+    if (len >= 3 && (uint8_t)txt[0] == 0xEF && (uint8_t)txt[1] == 0xBB && (uint8_t)txt[2] == 0xBF) {
+        i = 3;
+    }
+    base_attr = doc->cur_attr;
+    while (i < len) {
+        unsigned char c = (unsigned char)txt[i];
+        if (parse_styles && (c == 0x1B || c == 0x9B)) {
+            int is_csi = 0;
+            size_t j = i + 1;
+            if (c == 0x9B) {
+                is_csi = 1;
+            } else if (j < len && txt[j] == '[') {
+                is_csi = 1;
+                j++;
+            }
+            if (is_csi) {
+                int params[8];
+                int pcnt = 0;
+                int cur = -1;
+                while (j < len) {
+                    unsigned char ch = (unsigned char)txt[j++];
+                    if (ch >= '0' && ch <= '9') {
+                        if (cur < 0) cur = 0;
+                        cur = cur * 10 + (int)(ch - '0');
+                    } else if (ch == ';') {
+                        if (pcnt < 8) params[pcnt++] = (cur < 0 ? 0 : cur);
+                        cur = -1;
+                    } else if (ch >= 0x40 && ch <= 0x7E) {
+                        if (ch == 'm') {
+                            int k;
+                            if (pcnt < 8) params[pcnt++] = (cur < 0 ? 0 : cur);
+                            for (k = 0; k < pcnt; k++) {
+                                switch (params[k]) {
+                                    case 0:  doc->cur_attr = base_attr; break;
+                                    case 1:  doc->cur_attr.style_flags |= FW_STYLE_BOLD; break;
+                                    case 3:  doc->cur_attr.style_flags |= FW_STYLE_ITALIC; break;
+                                    case 4:  doc->cur_attr.style_flags |= FW_STYLE_UNDERLINE; break;
+                                    case 22: doc->cur_attr.style_flags &= (uint8_t)~FW_STYLE_BOLD; break;
+                                    case 23: doc->cur_attr.style_flags &= (uint8_t)~FW_STYLE_ITALIC; break;
+                                    case 24: doc->cur_attr.style_flags &= (uint8_t)~FW_STYLE_UNDERLINE; break;
+                                    case 30: doc->cur_attr.color_idx = FW_COL_BLACK; break;
+                                    case 31: doc->cur_attr.color_idx = FW_COL_RED; break;
+                                    case 32: doc->cur_attr.color_idx = FW_COL_GREEN; break;
+                                    case 33: doc->cur_attr.color_idx = FW_COL_ORANGE; break;
+                                    case 34: doc->cur_attr.color_idx = FW_COL_BLUE; break;
+                                    case 35: doc->cur_attr.color_idx = FW_COL_PURPLE; break;
+                                    case 39: doc->cur_attr.color_idx = base_attr.color_idx; break;
+                                    default: break;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+                i = j;
+                continue;
+            }
+        }
+        if (c == '\r') {
+            i++;
+            continue;
+        }
+        if (c == '\n') {
+            fw_doc_split_para(doc);
+            i++;
+            continue;
+        }
+        /* Batch contiguous printable/tab bytes for speed */
+        {
+            size_t start = i;
+            char chunk[256];
+            size_t cl = 0;
+            while (i < len && cl < sizeof(chunk) - 1) {
+                unsigned char ch = (unsigned char)txt[i];
+                if (ch == '\n' || ch == '\r' || (parse_styles && (ch == 0x1B || ch == 0x9B))) break;
+                if (ch == 0) { i++; continue; }
+                chunk[cl++] = (char)ch;
+                i++;
+            }
+            (void)start;
+            if (cl > 0) {
+                chunk[cl] = '\0';
+                fw_doc_insert_text(doc, chunk);
+            } else {
+                i++;
+            }
+        }
+    }
+    doc->cur_attr = base_attr;
+}
+
 int fw_import_ascii(FwDocument *doc, const char *path, char *err, size_t errcap)
 {
     FILE *fp = fopen(path, "rb");
@@ -540,7 +648,7 @@ int fw_import_ascii(FwDocument *doc, const char *path, char *err, size_t errcap)
     buf[sz] = '\0';
     fclose(fp);
     fw_doc_clear(doc);
-    fw_doc_insert_text(doc, buf);
+    fw_insert_ansi_text(doc, buf, (size_t)sz, 0);
     free(buf);
     doc->cur_para = 0;
     doc->cur_col = 0;
@@ -563,7 +671,7 @@ int fw_export_ascii(const FwDocument *doc, const char *path, int wrap_cols, char
         int len, i = 0, col = 0;
         fw_doc_expand_text(doc, 1, sec->paras[p].text, sec->paras[p].len, buf, sizeof(buf));
         len = (int)strlen(buf);
-        if (wrap_cols <= 0) {
+        if (wrap_cols <= 0 || (sec->paras[p].fmt.table_flags & FW_TBL_ROW)) {
             fputs(buf, fp);
             fputc('\n', fp);
         } else {
@@ -615,13 +723,7 @@ int fw_import_ftxt(FwDocument *doc, const char *path, char *err, size_t errcap)
         uint32_t clen = fw_read_be32(buf + pos + 4);
         if (pos + 8 + clen > (size_t)sz) break;
         if (memcmp(buf + pos, "CHRS", 4) == 0 && clen > 0) {
-            char *txt = (char *)malloc(clen + 1);
-            if (txt) {
-                memcpy(txt, buf + pos + 8, clen);
-                txt[clen] = '\0';
-                fw_doc_insert_text(doc, txt);
-                free(txt);
-            }
+            fw_insert_ansi_text(doc, (const char *)(buf + pos + 8), (size_t)clen, 1);
         }
         pos += 8 + clen + (clen & 1U);
     }
@@ -664,20 +766,155 @@ int fw_export_ftxt(const FwDocument *doc, const char *path, char *err, size_t er
 
 int fw_load_document_auto(FwDocument *doc, const char *path, char *err, size_t errcap)
 {
-    uint8_t hdr[12];
+    uint8_t hdr[256];
     FILE *fp = fopen(path, "rb");
     size_t n;
+    int has_nul = 0;
+    size_t i;
+
     if (!fp) {
         if (err && errcap) snprintf(err, errcap, "Cannot open %s", path);
         return 0;
     }
-    n = fread(hdr, 1, 12, fp);
+    n = fread(hdr, 1, sizeof(hdr) - 1, fp);
+    hdr[n] = '\0';
     fclose(fp);
-    if (n == 12 && memcmp(hdr, "FORM", 4) == 0 && memcmp(hdr + 8, "SWRT", 4) == 0) {
+
+    /* 1. Magic-byte detection (priority over file extension) */
+    if (n >= 12 && memcmp(hdr, "FORM", 4) == 0 && memcmp(hdr + 8, "SWRT", 4) == 0) {
         return fw_load_swrt(doc, path, err, errcap);
     }
-    if (n == 12 && memcmp(hdr, "FORM", 4) == 0 && memcmp(hdr + 8, "FTXT", 4) == 0) {
+    if (n >= 12 && memcmp(hdr, "FORM", 4) == 0 && memcmp(hdr + 8, "FTXT", 4) == 0) {
         return fw_import_ftxt(doc, path, err, errcap);
+    }
+    if (n >= 4 && hdr[0] == 'P' && hdr[1] == 'K' && hdr[2] == 3 && hdr[3] == 4) {
+        /* Inspect ZIP container entries */
+        FILE *zf = fopen(path, "rb");
+        if (zf) {
+            long zsz;
+            uint8_t *zbuf = NULL;
+            fseek(zf, 0, SEEK_END);
+            zsz = ftell(zf);
+            fseek(zf, 0, SEEK_SET);
+            if (zsz > 0 && zsz <= 32 * 1024 * 1024) {
+                zbuf = (uint8_t *)malloc((size_t)zsz);
+                if (zbuf && fread(zbuf, 1, (size_t)zsz, zf) == (size_t)zsz) {
+                    int is_docx = fw_zip_has_entry(zbuf, (size_t)zsz, "word/document.xml");
+                    int is_xlsx = fw_zip_has_entry(zbuf, (size_t)zsz, "xl/workbook.xml") ||
+                                  fw_zip_has_entry(zbuf, (size_t)zsz, "xl/worksheets/sheet1.xml");
+                    int is_ods = 0;
+                    uint8_t *mt = NULL;
+                    size_t mtl = 0;
+                    if (fw_zip_read_entry(zbuf, (size_t)zsz, "mimetype", &mt, &mtl) && mt) {
+                        if (mtl > 0 && strstr((const char *)mt, "spreadsheet")) is_ods = 1;
+                        free(mt);
+                    }
+                    if (!is_ods && fw_zip_has_entry(zbuf, (size_t)zsz, "content.xml") &&
+                        io_ends_with_ci(path, ".ods")) {
+                        is_ods = 1;
+                    }
+                    free(zbuf);
+                    fclose(zf);
+                    if (is_docx) return fw_import_docx(doc, path, err, errcap);
+                    if (is_xlsx) {
+                        fw_doc_clear(doc);
+                        if (fw_import_xlsx(doc, path, err, errcap)) {
+                            fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+                            doc->modified = 0;
+                            return 1;
+                        }
+                        return 0;
+                    }
+                    if (is_ods) {
+                        fw_doc_clear(doc);
+                        if (fw_import_ods(doc, path, err, errcap)) {
+                            fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+                            doc->modified = 0;
+                            return 1;
+                        }
+                        return 0;
+                    }
+                    return fw_import_odt(doc, path, err, errcap);
+                }
+                free(zbuf);
+            }
+            fclose(zf);
+        }
+    }
+    if (n >= 5 && fw_strncasecmp((const char *)hdr, "{\\rtf", 5) == 0) {
+        return fw_import_rtf(doc, path, err, errcap);
+    }
+    if (n >= 9 && fw_strncasecmp((const char *)hdr, "@database", 9) == 0) {
+        return fw_import_amigaguide(doc, path, err, errcap);
+    }
+    if (n >= 4 && strncmp((const char *)hdr, "ID;P", 4) == 0) {
+        fw_doc_clear(doc);
+        if (fw_import_sylk(doc, path, err, errcap)) {
+            fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+            doc->modified = 0;
+            return 1;
+        }
+        return 0;
+    }
+    if (n >= 9 && strncmp((const char *)hdr, "TABLE", 5) == 0 && strstr((const char *)hdr, "0,1")) {
+        fw_doc_clear(doc);
+        if (fw_import_dif(doc, path, err, errcap)) {
+            fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+            doc->modified = 0;
+            return 1;
+        }
+        return 0;
+    }
+    {
+        const char *h = (const char *)hdr;
+        if (n >= 3 && hdr[0] == 0xEF && hdr[1] == 0xBB && hdr[2] == 0xBF) h += 3;
+        while (*h == ' ' || *h == '\t' || *h == '\r' || *h == '\n') h++;
+        if (fw_strncasecmp(h, "<!doctype html", 14) == 0 ||
+            fw_strncasecmp(h, "<html", 5) == 0 ||
+            fw_strncasecmp(h, "<body", 5) == 0) {
+            return fw_import_html(doc, path, err, errcap);
+        }
+    }
+
+    /* 2. Extension-based dispatch */
+    if (io_ends_with_ci(path, ".rtf"))  return fw_import_rtf(doc, path, err, errcap);
+    if (io_ends_with_ci(path, ".docx")) return fw_import_docx(doc, path, err, errcap);
+    if (io_ends_with_ci(path, ".odt"))  return fw_import_odt(doc, path, err, errcap);
+    if (io_ends_with_ci(path, ".html") || io_ends_with_ci(path, ".htm")) {
+        return fw_import_html(doc, path, err, errcap);
+    }
+    if (io_ends_with_ci(path, ".md") || io_ends_with_ci(path, ".markdown")) {
+        return fw_import_markdown(doc, path, err, errcap);
+    }
+    if (io_ends_with_ci(path, ".guide")) return fw_import_amigaguide(doc, path, err, errcap);
+    if (io_ends_with_ci(path, ".csv") || io_ends_with_ci(path, ".tsv") ||
+        io_ends_with_ci(path, ".slk") || io_ends_with_ci(path, ".dif") ||
+        io_ends_with_ci(path, ".xlsx") || io_ends_with_ci(path, ".ods")) {
+        fw_doc_clear(doc);
+        if (fw_import_table_file(doc, path, err, errcap)) {
+            fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+            doc->modified = 0;
+            return 1;
+        }
+        return 0;
+    }
+
+    /* 3. Binary check -> OS DataTypes text fallback on AmigaOS */
+    for (i = 0; i < n; i++) {
+        if (hdr[i] == 0) { has_nul = 1; break; }
+    }
+    if (has_nul) {
+        char *dt_txt = NULL;
+        size_t dt_len = 0;
+        if (fw_plat_dt_load_text(path, &dt_txt, &dt_len) && dt_txt) {
+            fw_doc_clear(doc);
+            fw_insert_ansi_text(doc, dt_txt, dt_len, 1);
+            free(dt_txt);
+            doc->cur_para = 0; doc->cur_col = 0;
+            fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+            doc->modified = 0;
+            return 1;
+        }
     }
     return fw_import_ascii(doc, path, err, errcap);
 }
@@ -803,11 +1040,62 @@ int fw_export_ps(const FwDocument *doc, const FwLayout *lay, const char *path, c
                 if (ln->sec_idx == FW_SEC_RMASTER && (pg % 2 == 1)) continue;
                 if (ln->sec_idx >= FW_SEC_COUNT) continue;
                 par = &doc->secs[ln->sec_idx].paras[ln->para_idx];
+                y_ps_dp = ph_dp - (ln->y_dp + ln->ascent_dp);
+                if (par->fmt.table_flags & FW_TBL_ROW) {
+                    int ncols = par->fmt.tab_count > 0 ? (int)par->fmt.tab_count : 1;
+                    int col_i, cstart = 0;
+                    double ry = (ph_dp - ln->y_dp - ln->height_dp) / 10.0;
+                    double rh = ln->height_dp / 10.0;
+                    double rx0 = ln->x_dp / 10.0;
+                    double rw = ((par->fmt.tab_count > 0) ? par->fmt.tabs[ncols - 1].pos_dp : ln->width_dp) / 10.0;
+                    if (par->fmt.table_flags & FW_TBL_HEADER) fprintf(fp, "0.86 0.90 0.95 setrgbcolor ");
+                    else if (par->fmt.table_flags & FW_TBL_ALT) fprintf(fp, "0.96 0.97 0.98 setrgbcolor ");
+                    else fprintf(fp, "1 1 1 setrgbcolor ");
+                    fprintf(fp, "%.2f %.2f %.2f %.2f rectfill\n", rx0, ry, rw, rh);
+                    fprintf(fp, "0.55 0.62 0.70 setrgbcolor 0.5 setlinewidth %.2f %.2f %.2f %.2f rectstroke\n", rx0, ry, rw, rh);
+                    for (col_i = 0; col_i < ncols; col_i++) {
+                        int cend = cstart;
+                        int32_t cx0_dp = (col_i == 0) ? 0 : par->fmt.tabs[col_i - 1].pos_dp;
+                        int32_t cx1_dp = (col_i < par->fmt.tab_count) ? par->fmt.tabs[col_i].pos_dp : ln->width_dp;
+                        int32_t cw_dp = cx1_dp - cx0_dp;
+                        int32_t tw_dp, tx_dp;
+                        const FwTextAttr *a;
+                        char cbuf[256];
+                        int clen = 0, q;
+                        while (cend < par->len && par->text[cend] != '\t') cend++;
+                        a = (cstart < par->len) ? &doc->attrs.items[par->attr_ids[cstart]] : &doc->attrs.items[0];
+                        for (q = cstart; q < cend && clen < (int)sizeof(cbuf) - 1; q++) cbuf[clen++] = par->text[q];
+                        cbuf[clen] = '\0';
+                        tw_dp = fw_measure_text_dp(doc, par, cstart, cend, pg + doc->setup.first_page_num);
+                        if (col_i < par->fmt.tab_count && par->fmt.tabs[col_i].align == FW_TAB_RIGHT)
+                            tx_dp = ln->x_dp + cx1_dp - tw_dp - 40;
+                        else
+                            tx_dp = ln->x_dp + cx0_dp + 40;
+                        if (tx_dp < ln->x_dp + cx0_dp + 20) tx_dp = ln->x_dp + cx0_dp + 20;
+                        if (col_i > 0) {
+                            fprintf(fp, "0.72 0.77 0.82 setrgbcolor 0.4 setlinewidth newpath %.2f %.2f moveto %.2f %.2f lineto stroke\n",
+                                    (ln->x_dp + cx0_dp) / 10.0, ry, (ln->x_dp + cx0_dp) / 10.0, ry + rh);
+                        }
+                        if (clen > 0 && cw_dp > 40) {
+                            uint32_t col = fw_color_argb(a->color_idx);
+                            fprintf(fp, "/%s findfont %d scalefont setfont %.2f %.2f %.2f setrgbcolor %.2f %.2f moveto (",
+                                    ps_font_for(a->font_id, a->style_flags),
+                                    (int)a->size_pt,
+                                    ((col >> 16) & 0xFF) / 255.0,
+                                    ((col >> 8) & 0xFF) / 255.0,
+                                    (col & 0xFF) / 255.0,
+                                    tx_dp / 10.0, y_ps_dp / 10.0);
+                            ps_escape_puts(fp, cbuf);
+                            fprintf(fp, ") show\n");
+                        }
+                        cstart = (cend < par->len) ? cend + 1 : par->len;
+                    }
+                    continue;
+                }
                 line_tw = fw_measure_text_dp(doc, par, ln->start_col, ln->end_col, pg + doc->setup.first_page_num);
                 cur_x_dp = ln->x_dp;
                 if (par->fmt.align == FW_ALIGN_CENTER && ln->width_dp > line_tw) cur_x_dp += (ln->width_dp - line_tw) / 2;
                 else if (par->fmt.align == FW_ALIGN_RIGHT && ln->width_dp > line_tw) cur_x_dp += ln->width_dp - line_tw;
-                y_ps_dp = ph_dp - (ln->y_dp + ln->ascent_dp);
                 k = ln->start_col;
                 while (k < ln->end_col) {
                     const FwTextAttr *a = &doc->attrs.items[par->attr_ids[k]];
@@ -981,7 +1269,8 @@ int fw_save_prefs(const FwPrefs *p, const char *path)
     fprintf(fp, "NO_ICON=%u\nAUTO_SUGGEST=%u\nHYPHEN_DEFAULT=%u\nASCII_WRAP=%u\n",
             (unsigned)p->no_icon, (unsigned)p->auto_suggest,
             (unsigned)p->hyphen_default, (unsigned)p->ascii_wrap_cols);
-    fprintf(fp, "SCREEN_DPI_X=%d\nSCREEN_DPI_Y=%d\n", (int)p->screen_dpi_x, (int)p->screen_dpi_y);
+    fprintf(fp, "SCREEN_DPI_X=%d\nSCREEN_DPI_Y=%d\nCLIP_UNIT=%u\n",
+            (int)p->screen_dpi_x, (int)p->screen_dpi_y, (unsigned)p->clip_unit);
     fprintf(fp, "DOCDRAWER=%s\nGFXDRAWER=%s\nMACRODRAWER=%s\nFONTDRAWER=%s\n",
             p->doc_drawer, p->gfx_drawer, p->macro_drawer, p->font_drawer);
     fclose(fp);
@@ -1016,6 +1305,7 @@ int fw_load_prefs(FwPrefs *p, const char *path)
         else if (fw_strcasecmp(line, "ASCII_WRAP") == 0) p->ascii_wrap_cols = (uint8_t)atoi(eq);
         else if (fw_strcasecmp(line, "SCREEN_DPI_X") == 0) { int v = atoi(eq); if (v >= 36 && v <= 288) p->screen_dpi_x = v; }
         else if (fw_strcasecmp(line, "SCREEN_DPI_Y") == 0) { int v = atoi(eq); if (v >= 36 && v <= 288) p->screen_dpi_y = v; }
+        else if (fw_strcasecmp(line, "CLIP_UNIT") == 0) { int v = atoi(eq); if (v >= 0 && v <= 9) p->clip_unit = (uint8_t)v; }
         else if (fw_strcasecmp(line, "DOCDRAWER") == 0) fw_strlcpy(p->doc_drawer, eq, sizeof(p->doc_drawer));
         else if (fw_strcasecmp(line, "GFXDRAWER") == 0) fw_strlcpy(p->gfx_drawer, eq, sizeof(p->gfx_drawer));
         else if (fw_strcasecmp(line, "MACRODRAWER") == 0) fw_strlcpy(p->macro_drawer, eq, sizeof(p->macro_drawer));
