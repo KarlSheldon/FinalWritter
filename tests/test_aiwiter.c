@@ -671,6 +671,95 @@ static void test_uk_inline_speller(void)
     fw_app_free(&app);
 }
 
+static void test_workbench_intuition_fonts(void)
+{
+    FwApp app;
+    FwDocument doc2;
+    FwFontInfo fi;
+    FwTextAttr a;
+    FwGlyphBitmap gb;
+    int id_topaz, id_helv, id_times;
+    int has_exact = 0, has_aa = 0, i;
+    int32_t w_i, w_W, wt_i, wt_W;
+    char err[128] = "";
+    char rep[160] = "";
+
+    fw_app_init(&app);
+    id_topaz = fw_fonts_open_file("support/Fonts/WBTopaz.font");
+    id_helv  = fw_fonts_open_file("support/Fonts/WBHelvetica.font");
+    id_times = fw_fonts_open_file("support/Fonts/WBTimes.font");
+    assert(id_topaz >= 4 && id_helv >= 4 && id_times >= 4);
+
+    assert(fw_fonts_get_info(id_topaz, &fi) && fi.kind == FW_FONTTYPE_AMIGAFONT &&
+           strcmp(fw_fonts_kind_tag(fi.kind), "WB") == 0 && fi.is_fixed == 1 && fi.num_glyphs >= 95);
+    assert(fw_fonts_get_info(id_helv, &fi) && fi.kind == FW_FONTTYPE_AMIGAFONT &&
+           strcmp(fw_fonts_kind_tag(fi.kind), "WB") == 0 && fi.is_fixed == 0 && fi.num_glyphs >= 95);
+    assert(fw_fonts_get_info(id_times, &fi) && fi.kind == FW_FONTTYPE_AMIGAFONT &&
+           strcmp(fw_fonts_kind_tag(fi.kind), "WB") == 0 && fi.is_fixed == 0 && fi.num_glyphs >= 95);
+
+    /* Proportional vs fixed-pitch metrics */
+    fw_default_attr(&a);
+    a.font_id = (uint8_t)id_helv;
+    a.size_pt = 13;
+    w_i = fw_fonts_measure_char_dp(&a, 'i');
+    w_W = fw_fonts_measure_char_dp(&a, 'W');
+    assert(w_i > 0 && w_W > w_i);
+
+    a.font_id = (uint8_t)id_topaz;
+    a.size_pt = 11;
+    wt_i = fw_fonts_measure_char_dp(&a, 'i');
+    wt_W = fw_fonts_measure_char_dp(&a, 'W');
+    assert(wt_i > 0 && wt_i == wt_W);
+
+    /* Exact 1:1 strike rendering produces crisp 0/255 pixels */
+    a.font_id = (uint8_t)id_helv;
+    a.size_pt = 13;
+    a.style_flags = 0;
+    assert(fw_fonts_render_glyph(&a, 'A', 100, &gb) && gb.alpha && gb.width > 2 && gb.height == 13);
+    for (i = 0; i < gb.width * gb.height; i++) {
+        if (gb.alpha[i] == 255) has_exact = 1;
+        assert(gb.alpha[i] == 0 || gb.alpha[i] == 255);
+    }
+    assert(has_exact);
+
+    /* Scaled / styled rendering produces 4x4 anti-aliased intermediate coverage */
+    a.size_pt = 21;
+    a.style_flags = FW_STYLE_BOLD | FW_STYLE_ITALIC;
+    assert(fw_fonts_render_glyph(&a, 'S', 100, &gb) && gb.alpha && gb.width > 4 && gb.height == 21);
+    for (i = 0; i < gb.width * gb.height; i++) {
+        if (gb.alpha[i] > 0 && gb.alpha[i] < 255) { has_aa = 1; break; }
+    }
+    assert(has_aa);
+
+    /* Open via portable Amiga name API */
+    assert(fw_fonts_open_amiga("WBHelvetica", 13) == id_helv);
+    assert(fw_fonts_open_amiga("WBTimes.font", 15) == id_times);
+
+    /* ARexx WBFONT & OPENFONT .font */
+    assert(fw_arexx_exec(&app, "WBFONT WBHelvetica 13", rep, sizeof(rep)) == 0 && strstr(rep, "WBHelvetica") != NULL);
+    assert(app.doc.cur_attr.font_id == (uint8_t)id_helv && app.doc.cur_attr.size_pt == 13);
+    assert(fw_arexx_exec(&app, "OPENFONT support/Fonts/WBTimes.font", rep, sizeof(rep)) == 0 && strstr(rep, "WBTimes") != NULL);
+
+    /* SWRT round-trip + PDF/DOCX/RTF export using Workbench fonts */
+    fw_doc_insert_text(&app.doc, "Hello Amiga Workbench Font");
+    fw_layout_compute(&app.layout, &app.doc);
+    assert(fw_save_swrt(&app.doc, "/tmp/aiwiter_wb_test.fw", &app.prefs, err, sizeof(err)));
+    fw_doc_init(&doc2);
+    assert(fw_load_swrt(&doc2, "/tmp/aiwiter_wb_test.fw", err, sizeof(err)));
+    assert(fw_export_pdf(&doc2, &app.layout, "/tmp/aiwiter_wb_test.pdf", err, sizeof(err)));
+    assert(fw_export_docx(&doc2, "/tmp/aiwiter_wb_test.docx", err, sizeof(err)));
+    assert(fw_export_rtf(&doc2, "/tmp/aiwiter_wb_test.rtf", err, sizeof(err)));
+
+    /* Load FontShowcase.fw containing [WB] fonts alongside [TTF]/[OTF]/[IF]/[BMP] */
+    assert(fw_load_swrt(&app.doc, "support/Documents/FontShowcase.fw", err, sizeof(err)));
+    fw_layout_compute(&app.layout, &app.doc);
+    assert(app.layout.page_count == 1);
+
+    fw_doc_free(&doc2);
+    fw_app_free(&app);
+    printf("PASS: Amiga Intuition/Workbench fonts (.font/Hunk), 1:1 & 4x4 AA, SWRT, PDF/DOCX/RTF, ARexx\n");
+}
+
 int main(void)
 {
     test_doc_editing_and_undo();
@@ -682,6 +771,7 @@ int main(void)
     test_scaling_pdf_docx_rtf();
     test_top_toolbars_and_toggles();
     test_uk_inline_speller();
+    test_workbench_intuition_fonts();
     printf("ALL AIWITER HOST TESTS PASSED!\n");
     return 0;
 }

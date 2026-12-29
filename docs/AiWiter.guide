@@ -59,7 +59,9 @@ UK English Inline Spell Checker (Dictionaries/English_UK.dict, 72,804 words):
   * Word OOXML (.docx)    : Pure C99 ZIP store (9 validated OOXML parts)
   * Enhanced RTF (.rtf)   : fonttbl, colortbl, headers/footers, page setup
   * Fonts                 : TrueType (.ttf/.ttc), OpenType CFF (.otf),
-                            Intellifont (.otag/.type + bullet.library v39+)
+                            Intellifont (.otag/.type + bullet.library v39+),
+                            Intuition / Workbench (.font + diskfont.library
+                            + ASL FontRequester + WBHelvetica/WBTimes/WBTopaz)
   * IFF FORM ILBM (.iff)  : Embedded planar/ByteRun1/24-bit graphics
   * IFF FORM FTXT (.ftxt) : Amiga formatted text exchange
   * Plain ASCII (.txt)    : Configurable word-wrap export
@@ -74,9 +76,9 @@ or from CLI via: AiWiter --arexx ARexx/AMacro_3.rexx doc.fw
 Supported commands:
   NEW, OPEN, SAVE, SAVEAS, EXPORTPDF, EXPORTDOCX/SAVEDOCX,
   EXPORTRTF/SAVERTF, EXPORTASCII, EXPORTPS, PRINT, TYPE, NEWLINE,
-  DELETE, CUT, COPY, PASTE, SELECTALL, OPENFONT, FONT, FONTSIZE,
-  STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT, GOTOPAGE,
-  VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y],
+  DELETE, CUT, COPY, PASTE, SELECTALL, OPENFONT, WBFONT <name> [size],
+  FONT, FONTSIZE, STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT,
+  GOTOPAGE, VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y],
   TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>,
   TOOLBAR TAB <ACTION|FORMAT|DRAW>,
   LIVESPELL <ON|OFF|TOGGLE>, CHECKINLINE, CLEARSPELL,
@@ -89,7 +91,7 @@ Right-Amiga shortcuts:
   X=Cut  C=Copy  V=Paste A=Sel All  B=Bold   I=Italic U=Under
   F=Find R=Replace L=PageBreak G=GoToPage J=Front K=Back
   0=Copy Ruler  1=Paste Ruler  3=Date  5=Time  7=Page#
-  ==Open Font   [=Speller      ]=Thesaurus
+  ==Open Font   -=WB Font      [=Speller      ]=Thesaurus
 
 Cursor movement:
   Arrows, Ctrl+Left/Right (word), Alt+Left/Right (sentence),
@@ -103,9 +105,10 @@ Cursor movement:
   --tabbed-toolbars | --toolbar-tab <action|format|draw>
   --live-spell | --manual-spell | --check-inline
   --zoom <25..400|fit-width|fit-page> | --dpi <36..288>
-  --font path | --list-fonts | --dump out.ppm | --stats | --spell
-  --export-pdf | --export-docx | --save-docx | --export-rtf | --save-rtf
-  --export-ps | --export-txt | --export-ftxt | --merge csv out | --arexx script
+  --font path | --wb-font name[:sz] | --list-fonts | --dump out.ppm
+  --stats | --spell | --export-pdf | --export-docx | --save-docx
+  --export-rtf | --save-rtf | --export-ps | --export-txt | --export-ftxt
+  --merge csv out | --arexx script
 
 Workbench ToolTypes:
   SCREEN, WIDTH, HEIGHT, ZOOM=25..400|FITWIDTH|FITPAGE, DPI=36..288,

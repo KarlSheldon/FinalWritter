@@ -375,6 +375,9 @@ int fw_load_swrt(FwDocument *doc, const char *path, char *err, size_t errcap)
                     if (resolved < 0 && fpath[0]) {
                         resolved = fw_fonts_open_file(fpath);
                     }
+                    if (resolved < 0 && kind == FW_FONTTYPE_AMIGAFONT && fname[0]) {
+                        resolved = fw_fonts_open_amiga(fname, 0);
+                    }
                     if (resolved < 0 && fid < FW_FONT_COUNT) {
                         resolved = (int)fid;
                     }
@@ -693,13 +696,22 @@ static const char *ps_font_for(int font_id, uint8_t flags)
     int b = (flags & FW_STYLE_BOLD) != 0;
     int i = (flags & FW_STYLE_ITALIC) != 0;
     const char *nm = fw_fonts_name(font_id);
-    if (nm && (strstr(nm, "Sans") || strstr(nm, "sans") || strstr(nm, "Helvetica") || strstr(nm, "Loma"))) {
+    FwFontInfo fi;
+    if (fw_fonts_get_info(font_id, &fi) && fi.is_fixed) {
+        if (b && i) return "Courier-BoldOblique";
+        if (b) return "Courier-Bold";
+        if (i) return "Courier-Oblique";
+        return "Courier";
+    }
+    if (nm && (strstr(nm, "Sans") || strstr(nm, "sans") || strstr(nm, "Helvetica") ||
+               strstr(nm, "Loma") || strstr(nm, "Xen") || strstr(nm, "xen"))) {
         if (b && i) return "Helvetica-BoldOblique";
         if (b) return "Helvetica-Bold";
         if (i) return "Helvetica-Oblique";
         return "Helvetica";
     }
-    if (nm && (strstr(nm, "Mono") || strstr(nm, "Courier") || strstr(nm, "Topaz"))) {
+    if (nm && (strstr(nm, "Mono") || strstr(nm, "Courier") || strstr(nm, "Topaz") ||
+               strstr(nm, "Pearl") || strstr(nm, "pearl"))) {
         if (b && i) return "Courier-BoldOblique";
         if (b) return "Courier-Bold";
         if (i) return "Courier-Oblique";

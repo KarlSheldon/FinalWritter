@@ -10,16 +10,21 @@
 #ifdef __AMIGA__
 #include <proto/exec.h>
 #include <proto/bullet.h>
+#include <proto/diskfont.h>
+#include <proto/graphics.h>
+#include <diskfont/diskfont.h>
 #include <diskfont/diskfonttag.h>
 #include <diskfont/glyph.h>
+#include <graphics/text.h>
 #include <utility/tagitem.h>
 #endif
 
-/* Clean-room outline font engine supporting:
+/* Clean-room outline & Workbench bitmap font engine supporting:
  *   1. TrueType (.ttf / .ttc, SFNT 0x00010000 / 'true' / 'ttcf', simple + compound glyf)
  *   2. OpenType CFF (.otf, SFNT 'OTTO', Type 2 CharString stack interpreter)
  *   3. Compugraphic Intellifont (.otag + CGIF v1 / CGI2 v2 .type files)
  *   4. Native AmigaOS bullet.library v39+ bridge for classic FAIS Intellifont files
+ *   5. Amiga Intuition / Workbench bitmap fonts (.font + Hunk DiskFontHeader + diskfont.library)
  *
  * Pure C99 integer / fixed-point math (zero transcendental FPU instructions).
  */
@@ -351,6 +356,30 @@ typedef struct cff_fd {
 
 #define CFF_MAX_FDS 16
 
+#define FW_AMIGA_MAX_STRIKES 8
+
+typedef struct fw_amiga_strike {
+    uint16_t       ysize;
+    uint16_t       xsize;
+    uint16_t       baseline;
+    uint16_t       bold_smear;
+    uint16_t       modulo;
+    uint8_t        lo_char;
+    uint8_t        hi_char;
+    uint8_t        flags;
+    uint8_t        style;
+    uint8_t       *hunk_data;
+    size_t         hunk_len;
+    const uint8_t *char_data;
+    const uint8_t *char_loc;
+    const uint8_t *char_space;
+    const uint8_t *char_kern;
+#ifdef __AMIGA__
+    void          *os_textfont;
+    int            os_borrowed;
+#endif
+} fw_amiga_strike_t;
+
 typedef struct fw_font_face {
     int      used;
     int      kind;
@@ -379,13 +408,16 @@ typedef struct fw_font_face {
     uint32_t if_kern_off;
     uint16_t if_nkern;
     uint16_t if_flags;
+    /* Amiga Intuition / Workbench bitmap strikes */
+    fw_amiga_strike_t wb_strikes[FW_AMIGA_MAX_STRIKES];
+    int      wb_strike_count;
     /* Native Amiga bullet.library handle */
 #ifdef __AMIGA__
     void    *bullet_ge;
     uint8_t *bullet_otag_raw;
     char     bullet_otag_path[256];
 #endif
-    gcache_t cache;
+    gcache_t *cache;
 } fw_font_face_t;
 
 static fw_font_face_t g_faces[FW_MAX_FONTS];
@@ -393,7 +425,20 @@ static int g_face_count = 0;
 static int g_fonts_inited = 0;
 
 #ifdef __AMIGA__
+extern struct GfxBase *GfxBase;
 struct Library *BulletBase = NULL;
+struct Library *DiskfontBase = NULL;
+static struct GfxBase *s_own_gfx_base = NULL;
+
+static struct GfxBase *ensure_gfx_base(void)
+{
+    if (GfxBase) return GfxBase;
+    if (!s_own_gfx_base) {
+        s_own_gfx_base = (struct GfxBase *)OpenLibrary((CONST_STRPTR)"graphics.library", 36);
+        if (s_own_gfx_base) GfxBase = s_own_gfx_base;
+    }
+    return GfxBase;
+}
 #endif
 
 static int16_t read_bes16(const uint8_t *p)
@@ -1240,7 +1285,16 @@ static int parse_otag_buf(const uint8_t *buf, size_t len,
 /* ==================== Built-in & Font Registry ==================== */
 static void free_face(fw_font_face_t *f)
 {
+    int i;
     if (!f || !f->used) return;
+    for (i = 0; i < f->wb_strike_count; i++) {
+#ifdef __AMIGA__
+        if (f->wb_strikes[i].os_textfont && !f->wb_strikes[i].os_borrowed && ensure_gfx_base()) {
+            CloseFont((struct TextFont *)f->wb_strikes[i].os_textfont);
+        }
+#endif
+        free(f->wb_strikes[i].hunk_data);
+    }
 #ifdef __AMIGA__
     if (f->bullet_ge && BulletBase) {
         CloseEngine((struct GlyphEngine *)f->bullet_ge);
@@ -1249,7 +1303,10 @@ static void free_face(fw_font_face_t *f)
     free(f->bullet_otag_raw);
     f->bullet_otag_raw = NULL;
 #endif
-    gc_clear(&f->cache);
+    if (f->cache) {
+        gc_clear(f->cache);
+        free(f->cache);
+    }
     free(f->raw);
     memset(f, 0, sizeof(*f));
 }
@@ -1280,7 +1337,13 @@ void fw_fonts_shutdown(void)
     g_face_count = 0;
     g_fonts_inited = 0;
 #ifdef __AMIGA__
-    if (BulletBase) { CloseLibrary(BulletBase); BulletBase = NULL; }
+    if (BulletBase)   { CloseLibrary(BulletBase);   BulletBase = NULL; }
+    if (DiskfontBase) { CloseLibrary(DiskfontBase); DiskfontBase = NULL; }
+    if (s_own_gfx_base) {
+        if (GfxBase == s_own_gfx_base) GfxBase = NULL;
+        CloseLibrary((struct Library *)s_own_gfx_base);
+        s_own_gfx_base = NULL;
+    }
 #endif
 }
 
@@ -1324,6 +1387,7 @@ const char *fw_fonts_kind_tag(int kind)
         case FW_FONTTYPE_OPENTYPE:    return "OTF";
         case FW_FONTTYPE_INTELLIFONT: return "IF";
         case FW_FONTTYPE_BULLET:      return "BUL";
+        case FW_FONTTYPE_AMIGAFONT:   return "WB";
         default:                      return "BMP";
     }
 }
@@ -1554,6 +1618,315 @@ static int load_bullet_into(fw_font_face_t *f, const char *otag_path, const char
 }
 #endif
 
+/* ==================== Amiga Intuition / Workbench Bitmap Fonts ==================== */
+#define FW_HUNK_HEADER 0x000003F3U
+#define FW_HUNK_CODE   0x000003E9U
+#define FW_HUNK_DATA   0x000003EAU
+#define FW_HUNK_RELOC32 0x000003ECU
+#define FW_HUNK_END    0x000003F2U
+#define FW_FCH_ID      0x0F00U
+#define FW_TFCH_ID     0x0F02U
+#define FW_OFCH_ID     0x0F03U
+#define FW_DFH_ID      0x0F80U
+
+static void free_strike(fw_amiga_strike_t *st)
+{
+    if (!st) return;
+#ifdef __AMIGA__
+    if (st->os_textfont && !st->os_borrowed && ensure_gfx_base()) {
+        CloseFont((struct TextFont *)st->os_textfont);
+    }
+#endif
+    free(st->hunk_data);
+    memset(st, 0, sizeof(*st));
+}
+
+static int parse_amiga_hunk_strike(const uint8_t *buf, size_t len, fw_amiga_strike_t *st,
+                                   char *out_name, size_t name_cap)
+{
+    size_t pos, num_hunks, i, code_off = 0, code_len = 0;
+    size_t dfh_base = 0;
+    int found_code = 0, found_dfh = 0;
+    uint32_t cd_off, cl_off, cs_off, ck_off;
+    uint16_t nglyphs, lo, hi, modulo, ysize;
+
+    memset(st, 0, sizeof(*st));
+    if (!buf || len < 32 || fw_read_be32(buf) != FW_HUNK_HEADER) return 0;
+
+    pos = 4;
+    /* Skip resident library names */
+    while (pos + 4 <= len) {
+        uint32_t nlongs = fw_read_be32(buf + pos);
+        pos += 4;
+        if (nlongs == 0) break;
+        if ((size_t)nlongs * 4U > len - pos) return 0;
+        pos += (size_t)nlongs * 4U;
+    }
+    if (pos + 12 > len) return 0;
+    num_hunks = (size_t)fw_read_be32(buf + pos);
+    pos += 12; /* table_size, first_hunk, last_hunk */
+    if (num_hunks == 0 || num_hunks > 64 || num_hunks * 4U > len - pos) return 0;
+    pos += num_hunks * 4U; /* hunk size table */
+
+    /* Locate first HUNK_CODE / HUNK_DATA payload */
+    for (i = 0; i < 16 && pos + 8 <= len; i++) {
+        uint32_t htype = fw_read_be32(buf + pos) & 0x3FFFFFFFU;
+        uint32_t hlongs;
+        pos += 4;
+        if (htype == FW_HUNK_CODE || htype == FW_HUNK_DATA) {
+            hlongs = fw_read_be32(buf + pos);
+            pos += 4;
+            if ((size_t)hlongs * 4U > len - pos) return 0;
+            code_off = pos;
+            code_len = (size_t)hlongs * 4U;
+            found_code = 1;
+            break;
+        } else if (htype == FW_HUNK_END) {
+            continue;
+        } else if (htype == FW_HUNK_RELOC32) {
+            while (pos + 4 <= len) {
+                uint32_t cnt = fw_read_be32(buf + pos);
+                pos += 4;
+                if (cnt == 0) break;
+                if (pos + 4 + (size_t)cnt * 4U > len) return 0;
+                pos += 4 + (size_t)cnt * 4U;
+            }
+        } else {
+            return 0;
+        }
+    }
+    if (!found_code || code_len < 110) return 0;
+
+    /* Standard DiskFontHeader starts at hunk offset 4 (after MOVEQ #0,D0; RTS) */
+    if (fw_read_be16(buf + code_off + 4 + 14) == FW_DFH_ID) {
+        dfh_base = 4;
+        found_dfh = 1;
+    } else {
+        size_t scan;
+        for (scan = 4; scan <= 64 && scan + 106 <= code_len; scan += 2) {
+            if (fw_read_be16(buf + code_off + scan + 14) == FW_DFH_ID) {
+                dfh_base = scan;
+                found_dfh = 1;
+                break;
+            }
+        }
+    }
+    if (!found_dfh || dfh_base + 106 > code_len) return 0;
+
+    {
+        const uint8_t *dfh = buf + code_off + dfh_base;
+        ysize  = fw_read_be16(dfh + 74);
+        lo     = dfh[86];
+        hi     = dfh[87];
+        modulo = fw_read_be16(dfh + 92);
+        cd_off = fw_read_be32(dfh + 88);
+        cl_off = fw_read_be32(dfh + 94);
+        cs_off = fw_read_be32(dfh + 98);
+        ck_off = fw_read_be32(dfh + 102);
+
+        if (ysize == 0 || ysize > 255 || hi < lo) return 0;
+        nglyphs = (uint16_t)(hi - lo + 2); /* includes undef glyph at index hi-lo+1 */
+        if (modulo == 0 || (size_t)cd_off >= code_len || (size_t)modulo * (size_t)ysize > code_len - cd_off) {
+            return 0;
+        }
+        if ((size_t)cl_off >= code_len || (size_t)nglyphs * 4U > code_len - cl_off) return 0;
+        if (cs_off != 0 && ((size_t)cs_off >= code_len || (size_t)nglyphs * 2U > code_len - cs_off)) cs_off = 0;
+        if (ck_off != 0 && ((size_t)ck_off >= code_len || (size_t)nglyphs * 2U > code_len - ck_off)) ck_off = 0;
+
+        st->hunk_data = (uint8_t *)malloc(code_len);
+        if (!st->hunk_data) return 0;
+        memcpy(st->hunk_data, buf + code_off, code_len);
+        st->hunk_len   = code_len;
+        st->ysize      = ysize;
+        st->style      = dfh[76];
+        st->flags      = dfh[77];
+        st->xsize      = fw_read_be16(dfh + 78);
+        st->baseline   = fw_read_be16(dfh + 80);
+        st->bold_smear = fw_read_be16(dfh + 82);
+        st->lo_char    = (uint8_t)lo;
+        st->hi_char    = (uint8_t)hi;
+        st->modulo     = modulo;
+        st->char_data  = st->hunk_data + cd_off;
+        st->char_loc   = st->hunk_data + cl_off;
+        st->char_space = cs_off ? (st->hunk_data + cs_off) : NULL;
+        st->char_kern  = ck_off ? (st->hunk_data + ck_off) : NULL;
+        if (st->baseline == 0 || st->baseline > st->ysize) st->baseline = (uint16_t)((st->ysize * 4) / 5);
+        if (st->bold_smear == 0) st->bold_smear = 1;
+        if (out_name && name_cap > 0) {
+            char nb[33];
+            memcpy(nb, dfh + 22, 32);
+            nb[32] = '\0';
+            fw_strlcpy(out_name, nb, name_cap);
+        }
+    }
+    return 1;
+}
+
+static void insert_wb_strike_sorted(fw_font_face_t *f, const fw_amiga_strike_t *st)
+{
+    int i, pos;
+    /* Replace same-size strike if new one is plain style and old wasn't */
+    for (i = 0; i < f->wb_strike_count; i++) {
+        if (f->wb_strikes[i].ysize == st->ysize) {
+            if (st->style == 0 && f->wb_strikes[i].style != 0) {
+                free_strike(&f->wb_strikes[i]);
+                f->wb_strikes[i] = *st;
+            } else {
+                fw_amiga_strike_t tmp = *st;
+                free_strike(&tmp);
+            }
+            return;
+        }
+    }
+    if (f->wb_strike_count >= FW_AMIGA_MAX_STRIKES) {
+        fw_amiga_strike_t tmp = *st;
+        free_strike(&tmp);
+        return;
+    }
+    pos = f->wb_strike_count++;
+    while (pos > 0 && f->wb_strikes[pos - 1].ysize > st->ysize) {
+        f->wb_strikes[pos] = f->wb_strikes[pos - 1];
+        pos--;
+    }
+    f->wb_strikes[pos] = *st;
+}
+
+static void resolve_sibling_path(const char *base_file, const char *rel, char *out, size_t cap)
+{
+    const char *sl = strrchr(base_file, '/');
+    const char *cl = strrchr(base_file, ':');
+    if (strchr(rel, ':') || rel[0] == '/') {
+        fw_strlcpy(out, rel, cap);
+    } else if (sl && (!cl || sl > cl)) {
+        size_t dl = (size_t)(sl - base_file + 1);
+        if (dl >= cap) dl = cap - 1;
+        memcpy(out, base_file, dl);
+        out[dl] = '\0';
+        fw_strlcpy(out + dl, rel, cap - dl);
+    } else if (cl) {
+        size_t dl = (size_t)(cl - base_file + 1);
+        if (dl >= cap) dl = cap - 1;
+        memcpy(out, base_file, dl);
+        out[dl] = '\0';
+        fw_strlcpy(out + dl, rel, cap - dl);
+    } else {
+        fw_strlcpy(out, rel, cap);
+    }
+}
+
+static int load_amiga_font_into(fw_font_face_t *f, const uint8_t *buf, size_t len, const char *path)
+{
+    uint16_t fid, nent, i;
+    int pass;
+    char strike_name[48] = "";
+
+    if (!buf || len < 4) return 0;
+    fid = fw_read_be16(buf);
+    if (fid != FW_FCH_ID && fid != FW_TFCH_ID && fid != FW_OFCH_ID) return 0;
+    nent = fw_read_be16(buf + 2);
+    if (nent == 0 || nent > 64) return 0;
+
+    /* Pass 0: plain style (style == 0) strikes; Pass 1: any remaining if empty */
+    for (pass = 0; pass < 2; pass++) {
+        if (pass == 1 && f->wb_strike_count > 0) break;
+        for (i = 0; i < nent && 4U + (size_t)(i + 1) * 260U <= len; i++) {
+            const uint8_t *ent = buf + 4U + (size_t)i * 260U;
+            uint8_t style = ent[258];
+            char rel[256];
+            char spath[512];
+            uint8_t *sbuf;
+            size_t slen = 0;
+            fw_amiga_strike_t st;
+
+            if (pass == 0 && style != 0) continue;
+            if (pass == 1 && style == 0) continue;
+            memcpy(rel, ent, 255);
+            rel[255] = '\0';
+            if (!rel[0]) continue;
+            resolve_sibling_path(path, rel, spath, sizeof(spath));
+            sbuf = read_file_all(spath, &slen);
+            if (!sbuf) continue;
+            if (parse_amiga_hunk_strike(sbuf, slen, &st, strike_name[0] ? NULL : strike_name, sizeof(strike_name))) {
+                insert_wb_strike_sorted(f, &st);
+            }
+            free(sbuf);
+        }
+    }
+    if (f->wb_strike_count == 0) return 0;
+
+    {
+        const fw_amiga_strike_t *s0 = &f->wb_strikes[0];
+        f->kind = FW_FONTTYPE_AMIGAFONT;
+        f->upem = s0->ysize ? s0->ysize : 8;
+        f->ascender = (int16_t)s0->baseline;
+        f->descender = -(int16_t)((int)s0->ysize - (int)s0->baseline);
+        f->is_fixed = (uint8_t)((s0->flags & 0x20U) ? 0 : 1);
+        f->num_glyphs = (uint16_t)(s0->hi_char - s0->lo_char + 1);
+    }
+    base_no_ext(path, f->name, sizeof(f->name));
+    if (!f->name[0] && strike_name[0]) fw_strlcpy(f->name, strike_name, sizeof(f->name));
+    fw_strlcpy(f->path, path, sizeof(f->path));
+    return 1;
+}
+
+#ifdef __AMIGA__
+static int fill_strike_from_textfont(struct TextFont *tf, fw_amiga_strike_t *st, int borrowed)
+{
+    if (!tf || tf->tf_YSize == 0 || !tf->tf_CharData || !tf->tf_CharLoc || tf->tf_HiChar < tf->tf_LoChar) {
+        return 0;
+    }
+    memset(st, 0, sizeof(*st));
+    st->ysize      = tf->tf_YSize;
+    st->xsize      = tf->tf_XSize;
+    st->baseline   = tf->tf_Baseline ? tf->tf_Baseline : (UWORD)((tf->tf_YSize * 4) / 5);
+    st->bold_smear = tf->tf_BoldSmear ? tf->tf_BoldSmear : 1;
+    st->modulo     = tf->tf_Modulo;
+    st->lo_char    = tf->tf_LoChar;
+    st->hi_char    = tf->tf_HiChar;
+    st->flags      = tf->tf_Flags;
+    st->style      = tf->tf_Style;
+    st->char_data  = (const uint8_t *)tf->tf_CharData;
+    st->char_loc   = (const uint8_t *)tf->tf_CharLoc;
+    st->char_space = (const uint8_t *)tf->tf_CharSpace;
+    st->char_kern  = (const uint8_t *)tf->tf_CharKern;
+    st->os_textfont = tf;
+    st->os_borrowed = borrowed;
+    return 1;
+}
+
+static int wrap_os_textfont(fw_font_face_t *f, struct TextFont *tf, const char *name, int borrowed)
+{
+    fw_amiga_strike_t st;
+    if (!fill_strike_from_textfont(tf, &st, borrowed)) return 0;
+    f->wb_strikes[0] = st;
+    f->wb_strike_count = 1;
+    f->kind = FW_FONTTYPE_AMIGAFONT;
+    f->upem = st.ysize ? st.ysize : 8;
+    f->ascender = (int16_t)st.baseline;
+    f->descender = -(int16_t)((int)st.ysize - (int)st.baseline);
+    f->is_fixed = (uint8_t)((st.flags & FPF_PROPORTIONAL) ? 0 : 1);
+    f->num_glyphs = (uint16_t)(st.hi_char - st.lo_char + 1);
+    fw_strlcpy(f->name, name && name[0] ? name : "Workbench", sizeof(f->name));
+    snprintf(f->path, sizeof(f->path), "FONTS:%s.font", f->name);
+    return 1;
+}
+#endif
+
+static int ends_with_ci(const char *s, const char *ext)
+{
+    size_t ls = strlen(s), le = strlen(ext);
+    if (ls < le) return 0;
+    return fw_strcasecmp(s + ls - le, ext) == 0;
+}
+
+static void strip_font_ext(const char *in, char *out, size_t cap)
+{
+    fw_strlcpy(out, in, cap);
+    if (ends_with_ci(out, ".font")) {
+        out[strlen(out) - 5] = '\0';
+    }
+}
+
 int fw_fonts_open_file(const char *path)
 {
     uint8_t *buf;
@@ -1591,26 +1964,7 @@ int fw_fonts_open_file(const char *path)
             }
         }
         if (otag_ref[0]) {
-            if (strchr(otag_ref, ':') || otag_ref[0] == '/') {
-                fw_strlcpy(target_path, otag_ref, sizeof(target_path));
-            } else {
-                const char *sl = strrchr(path, '/');
-                const char *cl = strrchr(path, ':');
-                if (sl) {
-                    size_t dl = (size_t)(sl - path + 1);
-                    if (dl >= sizeof(target_path)) dl = sizeof(target_path) - 1;
-                    memcpy(target_path, path, dl);
-                    target_path[dl] = '\0';
-                    fw_strlcpy(target_path + dl, otag_ref, sizeof(target_path) - dl);
-                } else if (cl) {
-                    size_t dl = (size_t)(cl - path + 1);
-                    memcpy(target_path, path, dl);
-                    target_path[dl] = '\0';
-                    fw_strlcpy(target_path + dl, otag_ref, sizeof(target_path) - dl);
-                } else {
-                    fw_strlcpy(target_path, otag_ref, sizeof(target_path));
-                }
-            }
+            resolve_sibling_path(path, otag_ref, target_path, sizeof(target_path));
             buf = read_file_all(target_path, &len);
         }
         slot = g_face_count;
@@ -1638,6 +1992,61 @@ int fw_fonts_open_file(const char *path)
     slot = g_face_count;
     f = &g_faces[slot];
     memset(f, 0, sizeof(*f));
+
+    /* Handle Amiga .font contents file */
+    if (ends_with_ci(path, ".font") ||
+        (len >= 264 && (fw_read_be16(buf) == FW_FCH_ID || fw_read_be16(buf) == FW_TFCH_ID))) {
+        int ok = load_amiga_font_into(f, buf, len, path);
+        free(buf);
+        if (ok) {
+            for (i = 4; i < g_face_count; i++) {
+                if (g_faces[i].used && fw_strcasecmp(g_faces[i].name, f->name) == 0) {
+                    f->used = 1;
+                    free_face(f);
+                    return i;
+                }
+            }
+            f->used = 1;
+            g_face_count++;
+            return slot;
+        }
+        memset(f, 0, sizeof(*f));
+        return -1;
+    }
+
+    /* Handle direct Amiga Hunk DiskFont bitmap strike file */
+    if (len >= 32 && fw_read_be32(buf) == FW_HUNK_HEADER) {
+        fw_amiga_strike_t st;
+        char sname[48] = "";
+        int ok = parse_amiga_hunk_strike(buf, len, &st, sname, sizeof(sname));
+        free(buf);
+        if (ok) {
+            f->wb_strikes[0] = st;
+            f->wb_strike_count = 1;
+            f->kind = FW_FONTTYPE_AMIGAFONT;
+            f->upem = st.ysize ? st.ysize : 8;
+            f->ascender = (int16_t)st.baseline;
+            f->descender = -(int16_t)((int)st.ysize - (int)st.baseline);
+            f->is_fixed = (uint8_t)((st.flags & 0x20U) ? 0 : 1);
+            f->num_glyphs = (uint16_t)(st.hi_char - st.lo_char + 1);
+            if (sname[0]) fw_strlcpy(f->name, sname, sizeof(f->name));
+            else base_no_ext(path, f->name, sizeof(f->name));
+            fw_strlcpy(f->path, path, sizeof(f->path));
+            for (i = 4; i < g_face_count; i++) {
+                if (g_faces[i].used && fw_strcasecmp(g_faces[i].name, f->name) == 0) {
+                    f->used = 1;
+                    free_face(f);
+                    return i;
+                }
+            }
+            f->used = 1;
+            g_face_count++;
+            return slot;
+        }
+        memset(f, 0, sizeof(*f));
+        return -1;
+    }
+
     if (load_sfnt_into(f, buf, len, path, NULL) || load_cgif_into(f, buf, len, path, NULL)) {
         /* Deduplicate by resolved family name */
         for (i = 4; i < g_face_count; i++) {
@@ -1656,12 +2065,140 @@ int fw_fonts_open_file(const char *path)
     return -1;
 }
 
-static int ends_with_ci(const char *s, const char *ext)
+int fw_fonts_register_wb_textfont(void *textfont_ptr, const char *override_name)
 {
-    size_t ls = strlen(s), le = strlen(ext);
-    if (ls < le) return 0;
-    return fw_strcasecmp(s + ls - le, ext) == 0;
+#ifdef __AMIGA__
+    struct TextFont *tf = (struct TextFont *)textfont_ptr;
+    char nm[48] = "";
+    int i, slot;
+    fw_font_face_t *f;
+    if (!g_fonts_inited) fw_fonts_init();
+    if (!tf) return -1;
+    if (override_name && override_name[0]) {
+        strip_font_ext(override_name, nm, sizeof(nm));
+    } else if (tf->tf_Message.mn_Node.ln_Name) {
+        strip_font_ext((const char *)tf->tf_Message.mn_Node.ln_Name, nm, sizeof(nm));
+    }
+    if (!nm[0]) fw_strlcpy(nm, "Workbench", sizeof(nm));
+    for (i = 4; i < g_face_count; i++) {
+        if (g_faces[i].used && g_faces[i].kind == FW_FONTTYPE_AMIGAFONT &&
+            fw_strcasecmp(g_faces[i].name, nm) == 0) {
+            return i;
+        }
+    }
+    if (g_face_count >= FW_MAX_FONTS) return -1;
+    slot = g_face_count;
+    f = &g_faces[slot];
+    memset(f, 0, sizeof(*f));
+    if (wrap_os_textfont(f, tf, nm, 1)) {
+        f->used = 1;
+        g_face_count++;
+        return slot;
+    }
+    memset(f, 0, sizeof(*f));
+    return -1;
+#else
+    (void)textfont_ptr;
+    (void)override_name;
+    return -1;
+#endif
 }
+
+int fw_fonts_open_amiga(const char *font_name, int pref_ysize)
+{
+    char clean[64];
+    char cand[256];
+    int i, fid;
+    if (!g_fonts_inited) fw_fonts_init();
+    if (!font_name || !*font_name) return -1;
+
+    strip_font_ext(font_name, clean, sizeof(clean));
+    if (!clean[0]) return -1;
+
+    /* Return already-loaded matching Workbench font first, or any exact match */
+    for (i = 4; i < g_face_count; i++) {
+        if (g_faces[i].used && g_faces[i].kind == FW_FONTTYPE_AMIGAFONT &&
+            fw_strcasecmp(g_faces[i].name, clean) == 0) {
+            return i;
+        }
+    }
+
+    /* Check portable .font files on disk */
+    {
+        static const char *const prefixes[] = {
+            "Fonts/%s.font",
+            "support/Fonts/%s.font",
+            "PROGDIR:Fonts/%s.font",
+            "FONTS:%s.font",
+            NULL
+        };
+        for (i = 0; prefixes[i]; i++) {
+            snprintf(cand, sizeof(cand), prefixes[i], clean);
+            fid = fw_fonts_open_file(cand);
+            if (fid >= 4) return fid;
+        }
+    }
+
+#ifdef __AMIGA__
+    if (g_face_count < FW_MAX_FONTS) {
+        char fname_ext[80];
+        struct TextAttr ta;
+        struct TextFont *tf = NULL;
+        snprintf(fname_ext, sizeof(fname_ext), "%s.font", clean);
+        memset(&ta, 0, sizeof(ta));
+        ta.ta_Name = (STRPTR)fname_ext;
+        ta.ta_YSize = (UWORD)(pref_ysize >= 6 && pref_ysize <= 96 ? pref_ysize : 11);
+        ta.ta_Style = FS_NORMAL;
+        ta.ta_Flags = FPF_DISKFONT;
+
+        if (!DiskfontBase) DiskfontBase = OpenLibrary((CONST_STRPTR)"diskfont.library", 36);
+        if (DiskfontBase) tf = OpenDiskFont(&ta);
+        if (!tf && ensure_gfx_base()) {
+            ta.ta_Flags = FPF_ROMFONT;
+            tf = OpenFont(&ta);
+        }
+        if (tf) {
+            int slot = g_face_count;
+            fw_font_face_t *f = &g_faces[slot];
+            memset(f, 0, sizeof(*f));
+            if (wrap_os_textfont(f, tf, clean, 0)) {
+                f->used = 1;
+                g_face_count++;
+                return slot;
+            }
+            if (ensure_gfx_base()) CloseFont(tf);
+            memset(f, 0, sizeof(*f));
+        }
+    }
+#else
+    (void)pref_ysize;
+#endif
+    return fw_fonts_find_by_name(clean);
+}
+
+#ifdef __AMIGA__
+static void fw_fonts_scan_amiga_system(void)
+{
+    LONG buf_sz = 16384;
+    struct AvailFontsHeader *afh;
+    if (g_face_count >= FW_MAX_FONTS - 4) return;
+    if (!DiskfontBase) DiskfontBase = OpenLibrary((CONST_STRPTR)"diskfont.library", 36);
+    if (!DiskfontBase) return;
+    afh = (struct AvailFontsHeader *)malloc((size_t)buf_sz);
+    if (!afh) return;
+    if (AvailFonts((STRPTR)afh, buf_sz, AFF_MEMORY | AFF_DISK | AFF_BITMAP) == 0 &&
+        afh->afh_NumEntries > 0) {
+        struct AvailFonts *af = (struct AvailFonts *)(afh + 1);
+        UWORD i;
+        for (i = 0; i < afh->afh_NumEntries && g_face_count < FW_MAX_FONTS - 4; i++) {
+            const char *raw_nm = (const char *)af[i].af_Attr.ta_Name;
+            if (!raw_nm || !raw_nm[0]) continue;
+            fw_fonts_open_amiga(raw_nm, (int)af[i].af_Attr.ta_YSize);
+        }
+    }
+    free(afh);
+}
+#endif
 
 int fw_fonts_scan_dir(const char *dir)
 {
@@ -1691,6 +2228,15 @@ int fw_fonts_scan_dir(const char *dir)
             if (fw_fonts_open_file(full) >= 4) loaded++;
         }
     }
+    /* Pass 3: Amiga Workbench .font bitmap families */
+    for (i = 0; i < n; i++) {
+        if (!ents[i].is_dir && ends_with_ci(ents[i].name, ".font")) {
+            char full[384];
+            size_t dl = strlen(dir);
+            snprintf(full, sizeof(full), (dir[dl - 1] == '/' || dir[dl - 1] == ':') ? "%s%s" : "%s/%s", dir, ents[i].name);
+            if (fw_fonts_open_file(full) >= 4) loaded++;
+        }
+    }
     return loaded;
 }
 
@@ -1704,6 +2250,7 @@ void fw_fonts_scan_defaults(const char *pref_drawer)
     fw_fonts_scan_dir("PROGDIR:Fonts");
     fw_fonts_scan_dir("FONTS:_Bullet_Outlines");
     fw_fonts_scan_dir("FONTS:");
+    fw_fonts_scan_amiga_system();
 #endif
 }
 
@@ -1720,6 +2267,154 @@ static int calc_effective_pt(const FwTextAttr *a, char ch, char *out_ch)
     }
     if (out_ch) *out_ch = ch;
     return sz;
+}
+
+static const fw_amiga_strike_t *wb_select_strike(const fw_font_face_t *f, int target_px)
+{
+    int i, best = -1, best_diff = 999999;
+    if (!f || f->wb_strike_count <= 0) return NULL;
+    /* 1. Exact strike match */
+    for (i = 0; i < f->wb_strike_count; i++) {
+        if ((int)f->wb_strikes[i].ysize == target_px) return &f->wb_strikes[i];
+    }
+    /* 2. Smallest strike >= target_px within 1.5x (clean downsampling) */
+    for (i = 0; i < f->wb_strike_count; i++) {
+        int ys = (int)f->wb_strikes[i].ysize;
+        if (ys >= target_px && ys * 2 <= target_px * 3) return &f->wb_strikes[i];
+    }
+    /* 3. Closest strike overall (tie-break larger) */
+    for (i = 0; i < f->wb_strike_count; i++) {
+        int ys = (int)f->wb_strikes[i].ysize;
+        int d = abs(ys - target_px);
+        if (d < best_diff || (d == best_diff && best >= 0 && ys > (int)f->wb_strikes[best].ysize)) {
+            best_diff = d;
+            best = i;
+        }
+    }
+    return best >= 0 ? &f->wb_strikes[best] : &f->wb_strikes[0];
+}
+
+static void wb_glyph_metrics(const fw_amiga_strike_t *st, uint8_t cp,
+                             int *out_bit_off, int *out_bit_w, int *out_space, int *out_kern)
+{
+    int idx = (cp >= st->lo_char && cp <= st->hi_char)
+              ? (int)(cp - st->lo_char)
+              : (int)(st->hi_char - st->lo_char + 1);
+    const uint8_t *lp = st->char_loc + (size_t)idx * 4U;
+    *out_bit_off = (int)fw_read_be16(lp);
+    *out_bit_w   = (int)fw_read_be16(lp + 2);
+    *out_space   = st->char_space ? (int)read_bes16(st->char_space + (size_t)idx * 2U) : (int)st->xsize;
+    *out_kern    = st->char_kern  ? (int)read_bes16(st->char_kern  + (size_t)idx * 2U) : 0;
+}
+
+static int wb_render_glyph(const fw_font_face_t *f, uint8_t cp, int px_h, int wp, int ob,
+                           uint8_t style_flags, gcache_slot_t *slot)
+{
+    const fw_amiga_strike_t *st = wb_select_strike(f, px_h);
+    int bit_off, bit_w, space, kern, adv_strike;
+    int bold = (style_flags & FW_STYLE_BOLD) != 0;
+    int ys;
+
+    if (!st || !st->char_data || !st->char_loc || st->ysize == 0) return 0;
+    ys = (int)st->ysize;
+    wb_glyph_metrics(st, cp, &bit_off, &bit_w, &space, &kern);
+    adv_strike = space + kern;
+    if (adv_strike < 0) adv_strike = 0;
+
+    /* Crisp 1:1 native Workbench bitmap strike path */
+    if (ys == px_h && wp == 100 && ob == 0) {
+        int smear = bold ? (int)(st->bold_smear ? st->bold_smear : 1) : 0;
+        int w = (bit_w > 0) ? (bit_w + smear) : 0;
+        int h = ys;
+        if (w > 0 && h > 0 && w <= 384 && h <= 280) {
+            uint8_t *alpha = (uint8_t *)calloc((size_t)w * (size_t)h, 1);
+            if (alpha) {
+                int y, x, s;
+                for (y = 0; y < h; y++) {
+                    const uint8_t *row = st->char_data + (size_t)y * (size_t)st->modulo;
+                    uint8_t *dst = alpha + (size_t)y * (size_t)w;
+                    for (x = 0; x < bit_w; x++) {
+                        int b = bit_off + x;
+                        if (b >= 0 && (b >> 3) < (int)st->modulo &&
+                            (row[b >> 3] & (0x80 >> (b & 7)))) {
+                            dst[x] = 255;
+                            for (s = 1; s <= smear && x + s < w; s++) dst[x + s] = 255;
+                        }
+                    }
+                }
+                slot->alpha = alpha;
+                slot->width = w;
+                slot->height = h;
+            }
+        }
+        slot->left = kern;
+        slot->top = (int)st->baseline;
+        slot->advance_x = adv_strike + smear;
+        if (slot->advance_x < 1) slot->advance_x = 1;
+        return 1;
+    }
+
+    /* Scaled / italic / width% path: pure-integer 4x4 supersampled box filter */
+    {
+        int out_h = px_h;
+        int smear_px = bold ? ((px_h >= 22) ? (px_h / 15) : 1) : 0;
+        int shear_pad = ob ? (px_h * ob) / 100 + 2 : 0;
+        int den_x = ys * 100;
+        int num_x = px_h * wp;
+        int out_w_base = (bit_w > 0) ? ((bit_w * num_x + den_x / 2) / den_x) : 0;
+        int out_w = (bit_w > 0) ? ((out_w_base > 0 ? out_w_base : 1) + shear_pad + smear_px) : 0;
+        if (out_w > 384) out_w = 384;
+        if (out_h > 280) out_h = 280;
+
+        if (out_w > 0 && out_h > 0) {
+            uint8_t *alpha = (uint8_t *)calloc((size_t)out_w * (size_t)out_h, 1);
+            if (alpha) {
+                int oy, ox, sy, sx;
+                int bold_src = bold ? (int)(st->bold_smear ? st->bold_smear : 1) : 0;
+                for (oy = 0; oy < out_h; oy++) {
+                    uint8_t *dst = alpha + (size_t)oy * (size_t)out_w;
+                    for (ox = 0; ox < out_w; ox++) {
+                        int hits = 0;
+                        for (sy = 0; sy < 4; sy++) {
+                            int ysub = oy * 4 + sy;
+                            int src_y = (ysub * ys) / (out_h * 4);
+                            int shear_sub = ob ? (((out_h * 4 - ysub) * ob) / 100) : 0;
+                            const uint8_t *row;
+                            if (src_y < 0 || src_y >= ys) continue;
+                            row = st->char_data + (size_t)src_y * (size_t)st->modulo;
+                            for (sx = 0; sx < 4; sx++) {
+                                int xsub = ox * 4 + sx - shear_sub;
+                                int src_x, s, hit = 0;
+                                if (xsub < 0) continue;
+                                src_x = (int)(((int64_t)xsub * den_x) / ((int64_t)num_x * 4));
+                                for (s = 0; s <= bold_src; s++) {
+                                    int gx = src_x - s;
+                                    if (gx >= 0 && gx < bit_w) {
+                                        int b = bit_off + gx;
+                                        if ((b >> 3) < (int)st->modulo &&
+                                            (row[b >> 3] & (0x80 >> (b & 7)))) {
+                                            hit = 1;
+                                            break;
+                                        }
+                                    }
+                                }
+                                hits += hit;
+                            }
+                        }
+                        if (hits > 0) dst[ox] = (uint8_t)((hits * 255 + 8) / 16);
+                    }
+                }
+                slot->alpha = alpha;
+                slot->width = out_w;
+                slot->height = out_h;
+            }
+        }
+        slot->left = (kern * num_x) / den_x;
+        slot->top = ((int)st->baseline * px_h) / ys;
+        slot->advance_x = (adv_strike * num_x + den_x / 2) / den_x + smear_px;
+        if (slot->advance_x < 1) slot->advance_x = 1;
+    }
+    return 1;
 }
 
 int32_t fw_fonts_measure_char_dp(const FwTextAttr *a, char ch)
@@ -1752,6 +2447,16 @@ int32_t fw_fonts_measure_char_dp(const FwTextAttr *a, char ch)
         int32_t raw_adv = ge ? (int32_t)read_bes16(ge + 2) : (f->upem / 2);
         return (int32_t)(((int64_t)raw_adv * sz * 10 * wp) / ((int64_t)f->upem * 100)) + smear_dp;
     }
+    if (f->kind == FW_FONTTYPE_AMIGAFONT) {
+        const fw_amiga_strike_t *st = wb_select_strike(f, sz);
+        if (st && st->ysize > 0 && st->char_loc) {
+            int bit_off, bit_w, space, kern, adv;
+            wb_glyph_metrics(st, (uint8_t)eff_ch, &bit_off, &bit_w, &space, &kern);
+            adv = space + kern;
+            if (adv < 0) adv = 0;
+            return (int32_t)(((int64_t)adv * sz * 10 * wp) / ((int64_t)st->ysize * 100)) + smear_dp;
+        }
+    }
     return (int32_t)((sz * 55 * wp) / 1000) + smear_dp;
 }
 
@@ -1763,7 +2468,7 @@ int32_t fw_fonts_kern_dp(const FwTextAttr *a, char prev_ch, char ch)
     if (!g_fonts_inited) fw_fonts_init();
     if (!prev_ch || !ch || a->font_id >= g_face_count) return 0;
     f = &g_faces[a->font_id];
-    if (f->kind == FW_FONTTYPE_BITMAP) return 0;
+    if (f->kind == FW_FONTTYPE_BITMAP || f->kind == FW_FONTTYPE_AMIGAFONT) return 0;
     sz = calc_effective_pt(a, ch, NULL);
     if (f->kind == FW_FONTTYPE_TRUETYPE || f->kind == FW_FONTTYPE_OPENTYPE) {
         uint16_t lg = sfnt_cmap_lookup(f->raw + f->cmap.off, f->cmap.len, (uint8_t)prev_ch);
@@ -1797,7 +2502,12 @@ int fw_fonts_render_glyph(const FwTextAttr *a, char ch, int zoom_pct, FwGlyphBit
     wp = (a->width_pct >= 50 && a->width_pct <= 200) ? (int)a->width_pct : 100;
     ob = (a->style_flags & FW_STYLE_ITALIC) ? (a->oblique_pct ? (int)a->oblique_pct : 15) : 0;
 
-    slot = gc_find(&f->cache, (uint8_t)eff_ch, (uint16_t)px_h, a->style_flags, (uint8_t)wp, (uint8_t)ob);
+    if (!f->cache) {
+        f->cache = (gcache_t *)calloc(1, sizeof(gcache_t));
+        if (!f->cache) return 0;
+    }
+
+    slot = gc_find(f->cache, (uint8_t)eff_ch, (uint16_t)px_h, a->style_flags, (uint8_t)wp, (uint8_t)ob);
     if (slot) {
         out->left = slot->left;
         out->top = slot->top;
@@ -1808,8 +2518,21 @@ int fw_fonts_render_glyph(const FwTextAttr *a, char ch, int zoom_pct, FwGlyphBit
         return 1;
     }
 
-    slot = gc_alloc(&f->cache, (uint8_t)eff_ch, (uint16_t)px_h, a->style_flags, (uint8_t)wp, (uint8_t)ob);
+    slot = gc_alloc(f->cache, (uint8_t)eff_ch, (uint16_t)px_h, a->style_flags, (uint8_t)wp, (uint8_t)ob);
     if (!slot) return 0;
+
+    if (f->kind == FW_FONTTYPE_AMIGAFONT) {
+        if (wb_render_glyph(f, (uint8_t)eff_ch, px_h, wp, ob, a->style_flags, slot)) {
+            out->left = slot->left;
+            out->top = slot->top;
+            out->width = slot->width;
+            out->height = slot->height;
+            out->advance_x = slot->advance_x;
+            out->alpha = slot->alpha;
+            return 1;
+        }
+        return 0;
+    }
 
     xmul4 = (wp * 4) / 100;
     if (xmul4 < 2) xmul4 = 2;

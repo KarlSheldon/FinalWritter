@@ -6,14 +6,15 @@
 
 struct FwTextAttr;
 
-#define FW_MAX_FONTS 32
+#define FW_MAX_FONTS 64
 
 enum {
     FW_FONTTYPE_BITMAP      = 0,
     FW_FONTTYPE_TRUETYPE    = 1,
     FW_FONTTYPE_OPENTYPE    = 2,
     FW_FONTTYPE_INTELLIFONT = 3,
-    FW_FONTTYPE_BULLET      = 4
+    FW_FONTTYPE_BULLET      = 4,
+    FW_FONTTYPE_AMIGAFONT   = 5
 };
 
 typedef struct FwGlyphBitmap {
@@ -46,6 +47,8 @@ const char *fw_fonts_kind_tag(int kind);
 int  fw_fonts_is_outline(int font_id);
 int  fw_fonts_find_by_name(const char *name);
 int  fw_fonts_open_file(const char *path);
+int  fw_fonts_open_amiga(const char *font_name, int pref_ysize);
+int  fw_fonts_register_wb_textfont(void *textfont_ptr, const char *override_name);
 int  fw_fonts_scan_dir(const char *dir);
 void fw_fonts_scan_defaults(const char *pref_drawer);
 

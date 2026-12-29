@@ -115,7 +115,8 @@ static struct NewMenu fw_newmenu[] = {
 
     { NM_TITLE, (STRPTR)"Text", 0, 0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Open Font...",    (STRPTR)"=", 0, 0, (APTR)FW_CMD_FONT_OPEN },
-    { NM_ITEM,  (STRPTR)"Font Picker...",  0,           0, 0, (APTR)FW_CMD_FONT_PICKER },
+    { NM_ITEM,  (STRPTR)"Font Picker...",    0,           0, 0, (APTR)FW_CMD_FONT_PICKER },
+    { NM_ITEM,  (STRPTR)"Workbench Font...", (STRPTR)"-", 0, 0, (APTR)FW_CMD_FONT_WORKBENCH },
     { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"SoftSerif",       0,           0, 0, (APTR)FW_CMD_FONT_SERIF },
     { NM_ITEM,  (STRPTR)"SoftSans",        0,           0, 0, (APTR)FW_CMD_FONT_SANS },
@@ -365,6 +366,60 @@ int fw_plat_file_dialog(FwApp *app, int save_mode, const char *title,
         res = 1;
     } else {
         res = 0;
+    }
+    FreeAslRequest(req);
+    return res;
+}
+
+static int amiga_font_dialog_cb(FwApp *app, char *out_name, size_t name_cap,
+                                int *out_size, uint8_t *out_style)
+{
+    FwAmigaCtx *ctx = app ? (FwAmigaCtx *)app->plat_ctx : NULL;
+    struct FontRequester *req;
+    int res = 0;
+    const char *init_nm = fw_fonts_name((int)app->doc.cur_attr.font_id);
+    char init_buf[80];
+    ULONG init_sz = (out_size && *out_size >= 6 && *out_size <= 96) ? (ULONG)*out_size : 12UL;
+    UBYTE init_st = 0;
+
+    if (!AslBase) AslBase = OpenLibrary((CONST_STRPTR)"asl.library", 37);
+    if (!AslBase || !ctx || !ctx->window || !out_name || name_cap == 0) return 0;
+
+    if (out_style) {
+        if (*out_style & FW_STYLE_BOLD)      init_st |= FSF_BOLD;
+        if (*out_style & FW_STYLE_ITALIC)    init_st |= FSF_ITALIC;
+        if (*out_style & FW_STYLE_UNDERLINE) init_st |= FSF_UNDERLINED;
+    }
+    if (init_nm && init_nm[0]) snprintf(init_buf, sizeof(init_buf), "%s.font", init_nm);
+    else fw_strlcpy(init_buf, "topaz.font", sizeof(init_buf));
+
+    req = (struct FontRequester *)AllocAslRequestTags(ASL_FontRequest,
+        ASLFO_Window, (ULONG)ctx->window,
+        ASLFO_TitleText, (ULONG)"Select Workbench / Intuition Font",
+        ASLFO_InitialName, (ULONG)init_buf,
+        ASLFO_InitialSize, init_sz,
+        ASLFO_InitialStyle, (ULONG)init_st,
+        ASLFO_DoStyle, TRUE,
+        ASLFO_MinHeight, 6,
+        ASLFO_MaxHeight, 96,
+        TAG_DONE);
+    if (!req) return 0;
+
+    if (AslRequest(req, NULL)) {
+        if (req->fo_Attr.ta_Name) {
+            fw_strlcpy(out_name, (const char *)req->fo_Attr.ta_Name, name_cap);
+        }
+        if (out_size && req->fo_Attr.ta_YSize >= 6 && req->fo_Attr.ta_YSize <= 96) {
+            *out_size = (int)req->fo_Attr.ta_YSize;
+        }
+        if (out_style) {
+            uint8_t st = 0;
+            if (req->fo_Attr.ta_Style & FSF_BOLD)       st |= FW_STYLE_BOLD;
+            if (req->fo_Attr.ta_Style & FSF_ITALIC)     st |= FW_STYLE_ITALIC;
+            if (req->fo_Attr.ta_Style & FSF_UNDERLINED) st |= FW_STYLE_UNDERLINE;
+            *out_style = st;
+        }
+        res = 1;
     }
     FreeAslRequest(req);
     return res;
@@ -684,6 +739,12 @@ int fw_plat_run_gui(FwApp *app)
     app->plat_ctx = &ctx;
     app->on_chrome_sync = sync_chrome_cb;
     app->on_file_dialog = fw_plat_file_dialog;
+    app->on_font_dialog = amiga_font_dialog_cb;
+    if (ctx.screen && ctx.screen->RastPort.Font) {
+        fw_fonts_register_wb_textfont(ctx.screen->RastPort.Font, NULL);
+    } else if (GfxBase && GfxBase->DefaultFont) {
+        fw_fonts_register_wb_textfont(GfxBase->DefaultFont, NULL);
+    }
 
     setup_toolbar_library(app, &ctx);
     app->win_w = ctx.window->Width - ctx.window->BorderLeft - ctx.window->BorderRight;
@@ -724,7 +785,7 @@ int fw_plat_run_gui(FwApp *app)
                     mn = mi->NextSelect;
                 }
             } else if (cls == IDCMP_GADGETUP) {
-                if (code >= 100 && code < 900) fw_exec_command(app, (int)code);
+                if (code >= 100 && code < 960) fw_exec_command(app, (int)code);
             } else if (cls == IDCMP_MOUSEBUTTONS) {
                 int shift = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0;
                 if (code == SELECTDOWN) fw_ui_mouse_down(app, mx, my, 0, shift, 0);

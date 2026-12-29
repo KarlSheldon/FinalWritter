@@ -694,10 +694,184 @@ def make_intellifont_from_ttf(ttf_path, out_type_path, out_otag_path, family="So
         f.write(bytes(otag))
 
 
+def _make_amiga_strike_hunk(family, ysize, src_ttf_path, proportional=True):
+    """Build a genuine AmigaOS TYPE_LOADSEG Hunk bitmap font strike (DiskFontHeader DFH_ID=0x0F80)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    lo_ch, hi_ch = 32, 126
+    nglyphs = (hi_ch - lo_ch + 1) + 1  # +1 for undefined glyph box
+    # Scale PIL font size so ascent+descent fits neatly inside ysize pixels
+    font_px = max(6, ysize - 1)
+    fnt = ImageFont.truetype(src_ttf_path, font_px)
+    asc, desc = fnt.getmetrics()
+    if asc + desc > ysize and font_px > 6:
+        font_px = max(6, int(font_px * ysize / float(asc + desc)))
+        fnt = ImageFont.truetype(src_ttf_path, font_px)
+        asc, desc = fnt.getmetrics()
+    baseline = max(1, min(ysize - 1, asc))
+
+    if not proportional:
+        # Nominal fixed-pitch cell width
+        cell_w = max(5, int(round(fnt.getlength("M"))))
+        if ysize <= 8:
+            cell_w = 8
+    else:
+        cell_w = max(4, int(round(fnt.getlength("n"))))
+
+    glyph_imgs = []
+    spaces = []
+    kerns = []
+    total_bits = 0
+
+    for cp in range(lo_ch, hi_ch + 1):
+        ch = chr(cp)
+        adv = max(1, int(round(fnt.getlength(ch)))) if proportional else cell_w
+        if ch == " ":
+            im = Image.new("1", (1, ysize), 0)
+            glyph_imgs.append(im)
+            spaces.append(adv)
+            kerns.append(0)
+            total_bits += 1
+            continue
+        bb = fnt.getbbox(ch, anchor="ls")
+        if bb is None:
+            im = Image.new("1", (1, ysize), 0)
+            glyph_imgs.append(im)
+            spaces.append(adv)
+            kerns.append(0)
+            total_bits += 1
+            continue
+        bx0, by0, bx1, by1 = bb
+        gw = max(1, bx1 - bx0)
+        if not proportional:
+            # Center glyph cleanly inside fixed cell_w
+            im = Image.new("1", (cell_w, ysize), 0)
+            dr = ImageDraw.Draw(im)
+            gx = max(0, (cell_w - gw) // 2 - bx0)
+            dr.text((gx, baseline), ch, fill=1, font=fnt, anchor="ls")
+            glyph_imgs.append(im)
+            spaces.append(cell_w)
+            kerns.append(0)
+            total_bits += cell_w
+        else:
+            im = Image.new("1", (gw, ysize), 0)
+            dr = ImageDraw.Draw(im)
+            dr.text((-bx0, baseline), ch, fill=1, font=fnt, anchor="ls")
+            glyph_imgs.append(im)
+            kern = bx0
+            space = max(1, adv - kern)
+            spaces.append(space)
+            kerns.append(kern)
+            total_bits += gw
+
+    # Undefined glyph (small hollow rectangle)
+    uw = max(4, cell_w - 1)
+    uim = Image.new("1", (uw, ysize), 0)
+    udr = ImageDraw.Draw(uim)
+    udr.rectangle((0, max(0, baseline - ysize + 3), uw - 1, min(ysize - 1, baseline)), outline=1)
+    glyph_imgs.append(uim)
+    spaces.append(uw + 1 if proportional else cell_w)
+    kerns.append(0)
+    total_bits += uw
+
+    # Row modulo must be even number of bytes (word-aligned)
+    modulo = ((total_bits + 15) // 16) * 2
+    char_data = bytearray(modulo * ysize)
+    char_loc = bytearray()
+    bit_cursor = 0
+    for im in glyph_imgs:
+        gw = im.width
+        char_loc += struct.pack(">HH", bit_cursor, gw)
+        px = im.load()
+        for y in range(ysize):
+            row_off = y * modulo
+            for x in range(gw):
+                if px[x, y]:
+                    b = bit_cursor + x
+                    char_data[row_off + (b >> 3)] |= (0x80 >> (b & 7))
+        bit_cursor += gw
+
+    flags = 0x62 if proportional else 0x42  # FPF_DISKFONT | FPF_DESIGNED [| FPF_PROPORTIONAL]
+    bold_smear = 2 if ysize >= 18 else 1
+    fname_raw = family.encode("latin1")[:31]
+    fname_z = fname_raw + b"\x00"
+    if len(fname_z) & 1:
+        fname_z += b"\x00"
+
+    # Build HUNK_CODE payload (MOVEQ #-1,D0; RTS + 106-byte DiskFontHeader + data)
+    code = bytearray()
+    code += struct.pack(">I", 0x70FF4E75)
+    dfh_off = 4
+    code += b"\x00" * 106
+    name_off = len(code)
+    code += fname_z
+    if len(code) & 1:
+        code += b"\x00"
+    cd_off = len(code)
+    code += char_data
+    cl_off = len(code)
+    code += char_loc
+    cs_off = 0
+    ck_off = 0
+    if proportional:
+        cs_off = len(code)
+        code += b"".join(struct.pack(">h", max(-32767, min(32767, s))) for s in spaces)
+        ck_off = len(code)
+        code += b"".join(struct.pack(">h", max(-32767, min(32767, k))) for k in kerns)
+    while len(code) & 3:
+        code += b"\x00"
+
+    # Populate DiskFontHeader at verified 68k offsets
+    struct.pack_into(">HHI", code, dfh_off + 14, 0x0F80, 1, 0)
+    code[dfh_off + 22:dfh_off + 22 + len(fname_raw)] = fname_raw
+    # dfh_TF starts at dfh_off + 54; ln_Name is at +8 inside Node (+62 total)
+    struct.pack_into(">I", code, dfh_off + 54 + 8, name_off)
+    struct.pack_into(">HBBHHH", code, dfh_off + 74, ysize, 0, flags, cell_w, baseline, bold_smear)
+    struct.pack_into(">BB", code, dfh_off + 86, lo_ch, hi_ch)
+    struct.pack_into(">I", code, dfh_off + 88, cd_off)
+    struct.pack_into(">H", code, dfh_off + 92, modulo)
+    struct.pack_into(">I", code, dfh_off + 94, cl_off)
+    struct.pack_into(">I", code, dfh_off + 98, cs_off)
+    struct.pack_into(">I", code, dfh_off + 102, ck_off)
+
+    code_longs = len(code) // 4
+    relocs = [dfh_off + 54 + 8, dfh_off + 88, dfh_off + 94]
+    if proportional:
+        relocs.extend([dfh_off + 98, dfh_off + 102])
+
+    hunk = bytearray()
+    hunk += struct.pack(">IIIII", 0x000003F3, 0, 1, 0, 0)
+    hunk += struct.pack(">I", code_longs)
+    hunk += struct.pack(">II", 0x000003E9, code_longs)
+    hunk += code
+    hunk += struct.pack(">III", 0x000003EC, len(relocs), 0)
+    for r in relocs:
+        hunk += struct.pack(">I", r)
+    hunk += struct.pack(">II", 0, 0x000003F2)
+    return bytes(hunk), flags
+
+
+def make_amiga_wb_font(font_dir, family, sizes, src_ttf_path, proportional=True):
+    """Emit an Amiga .font FontContentsHeader plus Hunk DiskFont bitmap strikes."""
+    fam_dir = os.path.join(font_dir, family)
+    os.makedirs(fam_dir, exist_ok=True)
+    entries = []
+    for ysz in sizes:
+        hunk_bytes, flags = _make_amiga_strike_hunk(family, ysz, src_ttf_path, proportional=proportional)
+        with open(os.path.join(fam_dir, str(ysz)), "wb") as f:
+            f.write(hunk_bytes)
+        rel = f"{family}/{ysz}".encode("latin1")[:255].ljust(256, b"\x00")
+        entries.append(rel + struct.pack(">HBB", ysz, 0, flags))
+    fch = struct.pack(">HH", 0x0F00, len(entries)) + b"".join(entries)
+    with open(os.path.join(font_dir, f"{family}.font"), "wb") as f:
+        f.write(fch)
+
+
 def build_fonts(font_dir):
     os.makedirs(font_dir, exist_ok=True)
     ttf_serif_src = "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf"
     ttf_sans_src = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
+    ttf_mono_src = "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"
     otf_src = "/usr/share/fonts/opentype/tlwg/Loma.otf"
 
     if os.path.exists(ttf_serif_src):
@@ -715,11 +889,22 @@ def build_fonts(font_dir):
             family="SoftTimes",
         )
 
+    # Authentic Amiga Intuition / Workbench bitmap fonts (.font + Hunk DiskFont strikes)
+    mono_fallback = ttf_mono_src if os.path.exists(ttf_mono_src) else ttf_sans_src
+    if os.path.exists(mono_fallback):
+        make_amiga_wb_font(font_dir, "WBTopaz", [8, 11], mono_fallback, proportional=False)
+    if os.path.exists(ttf_sans_src):
+        make_amiga_wb_font(font_dir, "WBHelvetica", [11, 13, 18], ttf_sans_src, proportional=True)
+    if os.path.exists(ttf_serif_src):
+        make_amiga_wb_font(font_dir, "WBTimes", [11, 15, 24], ttf_serif_src, proportional=True)
+
     lic_text = (
-        "AiWiter 1.0 Bundled Outline Fonts - License Notices\n"
-        "=========================================================\n\n"
+        "AiWiter 1.0 Bundled Outline & Workbench Fonts - License Notices\n"
+        "================================================================\n\n"
         "1. LiberationSerif.ttf & LiberationSans.ttf (TrueType)\n"
-        "   Also used as outline source for SoftTimes.type/.otag (Intellifont CGI2 v2).\n"
+        "   Also used as outline/raster source for SoftTimes.type/.otag\n"
+        "   (Intellifont CGI2 v2), WBHelvetica.font, WBTimes.font, and\n"
+        "   WBTopaz.font (with LiberationMono-Regular.ttf when present).\n"
         "   Copyright (c) 2012 Red Hat, Inc. / Ascender Corporation.\n"
         "   Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).\n"
         "   https://scripts.sil.org/OFL\n\n"
@@ -814,6 +999,9 @@ def main():
         (5, 2, "Loma",             "Fonts/Loma.otf"),
         (6, 3, "SoftTimes",        "Fonts/SoftTimes.otag"),
         (7, 1, "Liberation Serif", "Fonts/LiberationSerif.ttf"),
+        (8, 5, "WBHelvetica",      "Fonts/WBHelvetica.font"),
+        (9, 5, "WBTimes",          "Fonts/WBTimes.font"),
+        (10, 5, "WBTopaz",         "Fonts/WBTopaz.font"),
     ]
 
     attrs = [
@@ -854,7 +1042,7 @@ def main():
         (pack_pfmt(align=1, style_id=0), p_b4, [5] * len(p_b4)),
     ]
     hdr_txt = "AiWiter 1.0  -  Amiga 68060 Word Processor"
-    ftr_txt = "AmigaOS 3.1+ MC68060 / TTF + OTF + Intellifont       Page \x01PAGE\x02"
+    ftr_txt = "AmigaOS 3.1+ MC68060 / TTF + OTF + IF + WB Fonts       Page \x01PAGE\x02"
     header = [(pack_pfmt(align=1), hdr_txt, [4] * len(hdr_txt))]
     footer = [(pack_pfmt(align=1), ftr_txt, [4] * len(ftr_txt))]
     empty  = [(pack_pfmt(), "", [])]
@@ -867,26 +1055,30 @@ def main():
     ]
     write_swrt(os.path.join(root, "Documents", "Welcome.fw"), attrs, styles, [body, empty, empty, header, footer], gfx, fonts=doc_fonts)
 
-    # FontShowcase.fw - showcases TrueType, OpenType CFF, Intellifont, and Topaz side by side
+    # FontShowcase.fw - showcases TTF, OTF CFF, Intellifont, Workbench (.font), and Topaz side by side
     fs_attrs = [
-        pack_attr(4, 24, 0, 1, color_idx=1),  # 0: TTF Sans 24 Bold Blue (title)
+        pack_attr(4, 22, 0, 1, color_idx=1),  # 0: TTF Sans 22 Bold Blue (title)
         pack_attr(4, 10, 0, 2, color_idx=6),  # 1: TTF Sans 10 Italic Grey (label)
-        pack_attr(7, 17, 0, 0, color_idx=0),  # 2: TTF Serif 17 Regular
-        pack_attr(7, 12, 0, 1, color_idx=2),  # 3: TTF Serif 12 Bold Red
-        pack_attr(5, 17, 0, 0, color_idx=0),  # 4: OTF CFF Loma 17 Regular
-        pack_attr(5, 12, 0, 2, color_idx=3),  # 5: OTF CFF Loma 12 Italic Green
-        pack_attr(6, 17, 0, 0, color_idx=0),  # 6: Intellifont SoftTimes 17 Regular
-        pack_attr(6, 12, 0, 0, color_idx=4),  # 7: Intellifont SoftTimes 12 Purple
-        pack_attr(2, 11, 0, 0, color_idx=0),  # 8: Amiga Topaz 11 Bitmap
-        pack_attr(6, 17, 0, 1, color_idx=0),  # 9: Intellifont Kerning demo 17pt Bold
-        pack_attr(4, 12, 0, 4, color_idx=1),  # 10: TTF Sans 12 Underlined Blue
+        pack_attr(7, 16, 0, 0, color_idx=0),  # 2: TTF Serif 16 Regular
+        pack_attr(7, 11, 0, 1, color_idx=2),  # 3: TTF Serif 11 Bold Red
+        pack_attr(5, 16, 0, 0, color_idx=0),  # 4: OTF CFF Loma 16 Regular
+        pack_attr(5, 11, 0, 2, color_idx=3),  # 5: OTF CFF Loma 11 Italic Green
+        pack_attr(6, 16, 0, 0, color_idx=0),  # 6: Intellifont SoftTimes 16 Regular
+        pack_attr(6, 11, 0, 0, color_idx=4),  # 7: Intellifont SoftTimes 11 Purple
+        pack_attr(2, 10, 0, 0, color_idx=0),  # 8: Amiga Topaz 10 Bitmap
+        pack_attr(6, 15, 0, 1, color_idx=0),  # 9: Intellifont Kerning demo 15pt Bold
+        pack_attr(4, 11, 0, 4, color_idx=1),  # 10: TTF Sans 11 Underlined Blue
         pack_attr(7, 10, 0, 2, color_idx=6),  # 11: Header/Footer italic grey TTF
+        pack_attr(8, 13, 0, 0, color_idx=0),  # 12: WBHelvetica 13pt exact strike
+        pack_attr(8, 18, 0, 1, color_idx=1),  # 13: WBHelvetica 18pt Bold Blue
+        pack_attr(9, 15, 0, 0, color_idx=0),  # 14: WBTimes 15pt exact strike
+        pack_attr(10, 11, 0, 0, color_idx=3), # 15: WBTopaz 11pt fixed-pitch Green
     ]
     fs_header = [(pack_pfmt(align=1), hdr_txt, [11] * len(hdr_txt))]
     fs_footer = [(pack_pfmt(align=1), ftr_txt, [11] * len(ftr_txt))]
     fs_lines = [
-        (pack_pfmt(align=1, style_id=2), "Outline Font Showcase", 0),
-        (pack_pfmt(align=1, style_id=0), "TrueType (.ttf)  |  OpenType CFF (.otf)  |  Intellifont (.otag/.type)  |  Bitmap", 1),
+        (pack_pfmt(align=1, style_id=2), "Font Engine Showcase", 0),
+        (pack_pfmt(align=1, style_id=0), "TrueType  |  OpenType CFF  |  Intellifont  |  Workbench (.font)  |  Bitmap", 1),
         (pack_pfmt(align=0, style_id=0), "", 1),
         (pack_pfmt(align=0, style_id=0), "[TTF] TrueType: Liberation Serif (glyf + loca + kern)", 1),
         (pack_pfmt(align=0, style_id=0), "The quick brown fox jumps over the lazy dog.", 2),
@@ -901,22 +1093,28 @@ def main():
         (pack_pfmt(align=0, style_id=0), "Kerning: AVATAR  WAVE  To  Tr  Ta  We  Yo", 9),
         (pack_pfmt(align=0, style_id=0), "Portable across Amiga 68060 and host preview builds.", 7),
         (pack_pfmt(align=0, style_id=0), "", 1),
-        (pack_pfmt(align=0, style_id=0), "[BMP] Classic Amiga Bitmap Fallback: Topaz", 1),
-        (pack_pfmt(align=0, style_id=0), "Classic fixed-pitch Topaz 8x8 compatibility retained.", 8),
+        (pack_pfmt(align=0, style_id=0), "[WB] Amiga Intuition / Workbench Fonts (.font + diskfont)", 1),
+        (pack_pfmt(align=0, style_id=0), "WBHelvetica 13pt: Crisp 1:1 native DiskFont strike.", 12),
+        (pack_pfmt(align=0, style_id=0), "WBHelvetica 18pt Bold (Workbench Sans)", 13),
+        (pack_pfmt(align=0, style_id=0), "WBTimes 15pt: Classic proportional serif disk font.", 14),
+        (pack_pfmt(align=0, style_id=0), "WBTopaz 11pt: Fixed-pitch 0123456789 ABCD EFGH", 15),
         (pack_pfmt(align=0, style_id=0), "", 1),
-        (pack_pfmt(align=1, style_id=0), "Select Text -> Font Picker... or Open Font... to load any font.", 10),
+        (pack_pfmt(align=0, style_id=0), "[BMP] Built-in Bitmap Fallback: Topaz", 1),
+        (pack_pfmt(align=0, style_id=0), "Built-in Topaz 8x8 compatibility retained.", 8),
+        (pack_pfmt(align=0, style_id=0), "", 1),
+        (pack_pfmt(align=1, style_id=0), "Text -> Font Picker... / Workbench Font... (R-Amiga+-) / Open Font...", 10),
     ]
     fs_body = [(pf, txt, [aid] * len(txt)) for pf, txt, aid in fs_lines]
     # Compute exact divider rule Y positions from paragraph line heights (body_y=840, single=1.3*max_pt*10)
     def _lh(aid, text):
-        pt = fs_attrs[aid][1] if text else 12
+        pt = max(12, fs_attrs[aid][1]) if text else 12
         return pt * 13
     y_acc = 840
     fs_gfx = []
     rule_idx = 0
     for pf, txt, aid in fs_lines:
         lh = _lh(aid, txt)
-        if txt == "" and rule_idx < 4:
+        if txt == "" and rule_idx < 5:
             r_col = 1 if rule_idx == 0 else 6
             r_lw = 2 if rule_idx == 0 else 1
             fs_gfx.append((1, 0, 0, 0, 0, r_lw, r_col, 7, 540, y_acc + lh // 2, 5040, 0, rule_idx + 1, "", b""))

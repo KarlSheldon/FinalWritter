@@ -1315,7 +1315,7 @@ static void render_dialog(FwApp *app)
         case FW_DLG_GOTO:            title = "Go To Page"; break;
         case FW_DLG_MERGE_FIELD:     title = "Insert Merge Field"; break;
         case FW_DLG_GFX_SETTINGS:    title = "Graphic Settings"; break;
-        case FW_DLG_FILE_FONT:       title = "Open Font (TTF/OTF/Intellifont)"; break;
+        case FW_DLG_FILE_FONT:       title = "Open Font (TTF/OTF/IF/WB .font)"; break;
         case FW_DLG_FONT_PICKER:     title = "Select Document Font"; break;
         default: break;
     }
@@ -1367,7 +1367,7 @@ static void render_dialog(FwApp *app)
         add_hit(app, dx + dw - 90, dy + dh - 32, 78, 22, 4, 99);
     } else if (app->dlg_id == FW_DLG_FONT_PICKER) {
         int fc = fw_fonts_count();
-        draw_text_ui(app, dx + 14, dy + 30, "Installed & Loaded Outline/Bitmap Fonts:", COL_BLACK, 46);
+        draw_text_ui(app, dx + 14, dy + 30, "Outline, Workbench (.font) & Bitmap Fonts:", COL_BLACK, 46);
         draw_bevel(app, dx + 14, dy + 46, dw - 52, 166, 1, COL_WHITE);
         for (i = 0; i < 11 && (app->dlg_file_scroll + i) < fc; i++) {
             int idx = app->dlg_file_scroll + i;
@@ -1388,15 +1388,18 @@ static void render_dialog(FwApp *app)
         draw_text_ui(app, dx + dw - 28, dy + 198, "v", COL_BLACK, 1);
         add_hit(app, dx + dw - 34, dy + 192, 20, 20, 4, 4);
 
-        draw_bevel(app, dx + 14, dy + dh - 34, 78, 22, 0, COL_CHROME);
-        draw_text_ui(app, dx + 34, dy + dh - 27, "Apply", COL_BLACK, 5);
-        add_hit(app, dx + 14, dy + dh - 34, 78, 22, 4, 1);
-        draw_bevel(app, dx + 100, dy + dh - 34, 108, 22, 0, COL_CHROME);
-        draw_text_ui(app, dx + 112, dy + dh - 27, "Open File...", COL_BLACK, 12);
-        add_hit(app, dx + 100, dy + dh - 34, 108, 22, 4, 2);
-        draw_bevel(app, dx + dw - 92, dy + dh - 34, 78, 22, 0, COL_CHROME);
-        draw_text_ui(app, dx + dw - 74, dy + dh - 27, "Cancel", COL_BLACK, 6);
-        add_hit(app, dx + dw - 92, dy + dh - 34, 78, 22, 4, 99);
+        draw_bevel(app, dx + 14, dy + dh - 34, 68, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + 30, dy + dh - 27, "Apply", COL_BLACK, 5);
+        add_hit(app, dx + 14, dy + dh - 34, 68, 22, 4, 1);
+        draw_bevel(app, dx + 88, dy + dh - 34, 102, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + 98, dy + dh - 27, "Open File...", COL_BLACK, 12);
+        add_hit(app, dx + 88, dy + dh - 34, 102, 22, 4, 2);
+        draw_bevel(app, dx + 196, dy + dh - 34, 96, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + 206, dy + dh - 27, "WB Font...", COL_BLACK, 10);
+        add_hit(app, dx + 196, dy + dh - 34, 96, 22, 4, 5);
+        draw_bevel(app, dx + dw - 84, dy + dh - 34, 70, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 70, dy + dh - 27, "Cancel", COL_BLACK, 6);
+        add_hit(app, dx + dw - 84, dy + dh - 34, 70, 22, 4, 99);
     } else if (app->dlg_id == FW_DLG_FIND || app->dlg_id == FW_DLG_GOTO ||
                app->dlg_id == FW_DLG_MERGE_FIELD) {
         const char *lbl1 = (app->dlg_id == FW_DLG_GOTO) ? "Page #:" :

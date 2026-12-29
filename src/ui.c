@@ -524,6 +524,45 @@ int fw_exec_command(FwApp *app, int cmd_id)
             app->dlg_file_scroll = 0;
             app->dlg_msg[0] = '\0';
             break;
+        case FW_CMD_FONT_WORKBENCH:
+            if (app->on_font_dialog) {
+                char fname[96] = "";
+                int fsz = (int)app->doc.cur_attr.size_pt;
+                uint8_t fstyle = app->doc.cur_attr.style_flags;
+                if (app->on_font_dialog(app, fname, sizeof(fname), &fsz, &fstyle)) {
+                    int fid = fw_fonts_open_amiga(fname, fsz);
+                    if (fid >= 0) {
+                        FwTextAttr fa;
+                        uint32_t mask = FW_AMASK_FONT | FW_AMASK_STYLE;
+                        memset(&fa, 0, sizeof(fa));
+                        fa.font_id = (uint8_t)fid;
+                        fa.style_flags = fstyle;
+                        if (fsz >= 6 && fsz <= 96) {
+                            fa.size_pt = (uint8_t)fsz;
+                            mask |= FW_AMASK_SIZE;
+                        }
+                        fw_doc_apply_attr_to_sel(&app->doc, &fa, (int)mask);
+                        app->layout.dirty = 1;
+                        fw_ui_set_status(app, "Workbench font: %s %dpt", fw_fonts_name(fid), fsz);
+                    } else {
+                        fw_ui_set_status(app, "Cannot open Workbench font: %s", fname);
+                    }
+                }
+            } else {
+                int k, fc = fw_fonts_count(), first_wb = (int)app->doc.cur_attr.font_id;
+                for (k = 0; k < fc; k++) {
+                    FwFontInfo fi;
+                    if (fw_fonts_get_info(k, &fi) && fi.kind == FW_FONTTYPE_AMIGAFONT) {
+                        first_wb = k;
+                        break;
+                    }
+                }
+                app->dlg_id = FW_DLG_FONT_PICKER;
+                app->dlg_sel_idx = first_wb;
+                app->dlg_file_scroll = first_wb > 5 ? first_wb - 5 : 0;
+                app->dlg_msg[0] = '\0';
+            }
+            break;
         case FW_CMD_SIZE_8:  a.size_pt = 8;  fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_SIZE); app->layout.dirty = 1; break;
         case FW_CMD_SIZE_10: a.size_pt = 10; fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_SIZE); app->layout.dirty = 1; break;
         case FW_CMD_SIZE_12: a.size_pt = 12; fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_SIZE); app->layout.dirty = 1; break;
@@ -733,6 +772,8 @@ static void handle_dlg_hit(FwApp *app, int param)
             app->dlg_id = FW_DLG_NONE;
         } else if (param == 2) {
             open_file_dlg(app, FW_DLG_FILE_FONT, app->prefs.font_drawer, "");
+        } else if (param == 5) {
+            fw_exec_command(app, FW_CMD_FONT_WORKBENCH);
         } else if (param == 3 && app->dlg_file_scroll > 0) {
             app->dlg_file_scroll--;
         } else if (param == 4 && app->dlg_file_scroll + 10 < fc) {

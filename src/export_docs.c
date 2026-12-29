@@ -129,11 +129,16 @@ static const char *const k_pdf_base14[12] = {
 static int pdf_font_index(int font_id, uint8_t flags)
 {
     const char *nm = fw_fonts_name(font_id);
+    FwFontInfo fi;
     int fam = 0; /* Times */
     int style = 0;
-    if (nm && (strstr(nm, "Sans") || strstr(nm, "sans") || strstr(nm, "Helvetica") || strstr(nm, "Loma"))) {
+    if (fw_fonts_get_info(font_id, &fi) && fi.is_fixed) {
+        fam = 8; /* Courier */
+    } else if (nm && (strstr(nm, "Sans") || strstr(nm, "sans") || strstr(nm, "Helvetica") ||
+                      strstr(nm, "Loma") || strstr(nm, "Xen") || strstr(nm, "xen"))) {
         fam = 4; /* Helvetica */
-    } else if (nm && (strstr(nm, "Mono") || strstr(nm, "Courier") || strstr(nm, "Topaz"))) {
+    } else if (nm && (strstr(nm, "Mono") || strstr(nm, "Courier") || strstr(nm, "Topaz") ||
+                      strstr(nm, "Pearl") || strstr(nm, "pearl"))) {
         fam = 8; /* Courier */
     }
     if (flags & FW_STYLE_BOLD)   style |= 1;

@@ -143,6 +143,44 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         app->dirty_render = 1;
         return 0;
     }
+    if (fw_strcasecmp(cmd, "WBFONT") == 0) {
+        char fname[96] = "";
+        int sz = 0, fid;
+        const char *p = arg;
+        size_t i = 0;
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (*p == '"') {
+            p++;
+            while (*p && *p != '"' && i < sizeof(fname) - 1) fname[i++] = *p++;
+            if (*p == '"') p++;
+        } else {
+            while (*p && !isspace((unsigned char)*p) && i < sizeof(fname) - 1) fname[i++] = *p++;
+        }
+        fname[i] = '\0';
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (*p) sz = atoi(p);
+        if (!fname[0]) return 20;
+        fid = fw_fonts_open_amiga(fname, sz);
+        if (fid < 0) {
+            if (reply && reply_cap) snprintf(reply, reply_cap, "Cannot open Workbench font: %s", fname);
+            return 10;
+        }
+        {
+            FwTextAttr a;
+            uint32_t mask = FW_AMASK_FONT;
+            memset(&a, 0, sizeof(a));
+            a.font_id = (uint8_t)fid;
+            if (sz >= 6 && sz <= 96) {
+                a.size_pt = (uint8_t)sz;
+                mask |= FW_AMASK_SIZE;
+            }
+            fw_doc_apply_attr_to_sel(&app->doc, &a, (int)mask);
+            fw_layout_compute(&app->layout, &app->doc);
+            app->dirty_render = 1;
+        }
+        if (reply && reply_cap) snprintf(reply, reply_cap, "WBFONT %d %s", fid, fw_fonts_name(fid));
+        return 0;
+    }
     if (fw_strcasecmp(cmd, "FONT") == 0) {
         int fid = -1;
         strip_quotes(arg);

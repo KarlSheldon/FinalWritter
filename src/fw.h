@@ -306,6 +306,7 @@ enum {
     FW_CMD_PARAGRAPH,
     FW_CMD_FONT_OPEN,
     FW_CMD_FONT_PICKER,
+    FW_CMD_FONT_WORKBENCH,
 
     /* Graphics menu (500..529) */
     FW_CMD_TOOL_TEXT = 501,
@@ -621,6 +622,8 @@ typedef struct FwOptions {
     int  init_dpi_y;
     const char *extra_fonts[8];
     int  extra_font_count;
+    const char *extra_wb_fonts[8];
+    int  extra_wb_font_count;
     const char *input_file;
     const char *dump_ppm;
     const char *export_ps;
@@ -708,6 +711,8 @@ typedef struct FwApp {
     void      (*on_chrome_sync)(struct FwApp *app);
     int       (*on_file_dialog)(struct FwApp *app, int save_mode, const char *title,
                                 const char *init_dir, char *out_path, size_t out_cap);
+    int       (*on_font_dialog)(struct FwApp *app, char *out_name, size_t name_cap,
+                                int *out_size, uint8_t *out_style);
 } FwApp;
 
 /* Portable helpers */
