@@ -56,11 +56,15 @@ Supports:
     * PDF 1.4 (.pdf shaded/bordered tables, vector shapes, RGB Image XObjects)
     * IFF FORM FTXT (read ANSI SGR bold/italic/underline/color / write)
     * Plain ASCII (.txt), CSV (.csv), PostScript Level 2 (.ps), CSV Print Merge
-  - Full IFF Clipboard support (iffparse.library units 0-9):
-    * Rich text FORM FTXT (CHRS + AWRT attr definitions) + Paste Plain Text
-    * Graphic FORM ILBM Copy/Cut/Paste + DataTypes DTST_CLIPBOARD fallback
-    * Clipboard unit selector (0-9), CLIP_UNIT pref, CLIPUNIT ToolType,
-      clipboard file import/export, ARexx clipboard commands
+  - Enhanced IFF Clipboard support (iffparse.library units 0-9, CAT/LIST unwrap):
+    * Rich text FORM FTXT (CHRS + AWRT attr defs + AWPF paragraph/table formats)
+    * Vector graphics FORM AWGR (GRFX chunk) & bitmap FORM ILBM/PBM + DTST_CLIPBOARD
+    * UTF-8 -> Latin-1 normalization on external FORM FTXT text
+    * 16-slot Clipboard History ring buffer with FNV-1a dedup & pinning
+    * Clipboard Manager & History requester (R-Amiga+Y, C:0 badge, --clip-manager)
+    * Paste Special (R-Amiga+H: Rich, Plain, Formatting Only, As Table, Smart Auto)
+    * Append Copy/Cut, Copy As (Plain/HTML/Markdown/RTF), Load/Save clipboard file
+    * Quick unit selection (0-9), CLIP_UNIT pref, CLIPUNIT ToolType, ARexx suite
   - Full DataTypes & built-in importers (datatypes.library GID_PICTURE/GID_TEXT):
     * Pure C99 RFC 1951 Inflate + Central-Directory ZIP reader (src/zip_codec.c)
     * Graphics: IFF ILBM/PBM, PNG (tRNS), BMP (BI_RGB 1/4/8/24/32), GIF87a/89a
@@ -83,25 +87,26 @@ Both host and Amiga 68060 builds completed with ZERO errors and ZERO warnings.
 
 Binary Identities (SHA-256)
 ---------------------------
-d9d499f7d4de39a2b2364be5c22574422b93d05589a391f3cb874e68f55514bc  build/amiga/AiWiter
+bfab59c64e9a938084a70ea774e344ddc074a753ae76897d321b5824d87bdfd1  build/amiga/AiWiter
 632674b77f61f08ab8a0ba774914de84c3d6a9586dfc13ddd8ab0ef8293c7e5f  build/amiga/AiWiter.info
 
 Static Binary Verification
 --------------------------
 - file build/amiga/AiWiter:
-    AmigaOS loadseg()ble executable/binary (387,348 bytes / ~379 KB)
+    AmigaOS loadseg()ble executable/binary (417,596 bytes / ~408 KB)
 - hunktool info build/amiga/AiWiter:
     TYPE_LOADSEG, 3 segments:
-      #000 CODE size 0x56d0c (302 symbols)
-      #001 DATA size 0x00c7c (21 symbols)
-      #002 BSS  size 0x25098 (31 symbols; incl. IFFParseBase & DataTypesBase)
+      #000 CODE size 0x5da10 (323 symbols)
+      #001 DATA size 0x00e0c (21 symbols)
+      #002 BSS  size 0x2546c (31 symbols; incl. IFFParseBase & DataTypesBase)
 - hunktool info on bundled Workbench disk font strikes:
     support/Fonts/WBHelvetica/13: TYPE_LOADSEG, #000 CODE 0x0724, absreloc32 (5 entries)
     support/Fonts/WBTimes/15:     TYPE_LOADSEG, #000 CODE 0x07ec, absreloc32 (5 entries)
     support/Fonts/WBTopaz/11:     TYPE_LOADSEG, #000 CODE 0x048c, absreloc32 (3 entries)
 - Embedded strings verified:
     iffparse.library, datatypes.library, diskfont.library, --wb-font,
-    Check Spelling Inline, Dictionaries/English_UK.dict, Live Spell Check (UK)
+    Clipboard Manager & History, Paste Special, Check Spelling Inline,
+    Dictionaries/English_UK.dict, Live Spell Check (UK)
 - Legacy branding audit: ZERO legacy product or vendor strings across src/,
   tools/, tests/, docs/, README.md, and built 68060 binary.
 - ZERO ixemul string or dependency present.
@@ -121,15 +126,17 @@ PASS: Amiga Intuition/Workbench fonts (.font/Hunk), 1:1 & 4x4 AA, SWRT, PDF/DOCX
 PASS: Wide format load/save (RTF/DOCX/ODT/HTML5/MD/Guide/FTXT-ANSI/CSV/PDF + magic)
 PASS: Full IFF clipboard (rich FTXT+AWRT, plain, ILBM gfx, units 0-9, file I/O, ARexx)
 PASS: DataTypes graphics (PNG/BMP/GIF/PPM/TGA/ILBM) & tables (CSV/TSV/SYLK/DIF/XLSX/ODS) + ARexx
-ALL AIWITER HOST TESTS PASSED! (13/13)
+PASS: Enhanced clipboard (AWPF tables, AWGR vectors, 16-slot pinned history, Append, CopyAs, Paste Special/Smart, Manager UI)
+ALL AIWITER HOST TESTS PASSED! (14/14)
 
-Visual Verification (ImportShowcase.fw, FontShowcase.fw & UKSpellDemo.fw)
--------------------------------------------------------------------------
-- aiwiter_import_showcase.png (100% zoom) & aiwiter_import_showcase_fp.png
-  (54% FP): 5-column revenue table (Department left-aligned; Q1-Q4 right-aligned
-  using FW_TAB_RIGHT=1, shaded header & alternating rows, bold blue Total) with
-  embedded PNG bar chart converted to IFF ILBM beneath the table, zero overlap
-  and zero false red spell squiggles.
+Visual Verification (Clipboard Manager, ImportShowcase, FontShowcase & UKSpell)
+-------------------------------------------------------------------------------
+- aiwiter_clipboard_manager.png (800x600): Clipboard Manager & History dialog
+  centered over ImportShowcase.fw with Units 0-9 (active blue Unit 0, populated
+  Units 1-3), summary bar, pinned [TBL] item, [IMG], Markdown, HTML & text rows,
+  two aligned 5-button action rows, and clickable C:0 badge beside UK:Live.
+- aiwiter_import_showcase.png / aiwiter_import_showcase_fp.png: 5-column
+  revenue table (right-aligned Q1-Q4) + embedded chart graphic.
 - aiwiter_wb_fonts.png / aiwiter_wb_fonts_fp.png: TTF, OTF CFF, Intellifont,
   and Workbench disk fonts verified visually.
 - aiwiter_uk_live.png / aiwiter_uk_manual.png / aiwiter_uk_checked.png:
@@ -138,14 +145,13 @@ Visual Verification (ImportShowcase.fw, FontShowcase.fw & UKSpellDemo.fw)
 Native m68k Execution (vamos -C 68040 -m 8192 -s 256)
 -----------------------------------------------------
 - --version -> AiWiter 1.0 (29.12.2026) - AmigaOS 3.1+ MC68060/FPU (DataTypes / IFF Clipboard / Multi-Format)
-- ImportShowcase.fw exported cleanly to RTF (2.2K), DOCX (16K), ODT (6.0K),
-  HTML5 (1.7K), Markdown (525B), AmigaGuide (560B), CSV (197B), PDF (105K), and
-  reloaded cleanly on m68k from all formats.
-- BudgetQ4.ods, BudgetQ4.slk, BudgetQ4.dif loaded cleanly with identical exact
-  stats (1 page, 6 paras, 25 words, 144 chars).
-- --import-table BudgetQ4.xlsx --import-gfx AmigaChart.png succeeded cleanly
-  (5-row bordered table + embedded PNG chart decoded & encoded to ILBM).
-- --dump ImportShowcase.fw -> Host vs vamos PPM (800x600): diff_rows=0.
+- Enhanced clipboard ARexx demo (15 cmds: COPY, CLIPPIN, COPYAS HTML/MD,
+  CLIPIMPORT AmigaChart.png, CLIPINFO, CLIPHIST, CLIPMANAGER) -> RC=0.
+- Enhanced clipboard ops script (18 cmds: COPYAPPEND, COPYAS RTF, COPYUNIT 5,
+  CLIPINFO 5, PASTETABLE, PASTESMART, CLIPHIST, STATISTICS) -> RC=0.
+- --dump Clipboard Manager over ImportShowcase.fw -> Host vs vamos PPM (800x600): diff_rows=0.
+- ImportShowcase.fw exported cleanly to RTF/DOCX/ODT/HTML5/MD/Guide/CSV/PDF and
+  reloaded cleanly on m68k; BudgetQ4.ods/.slk/.dif/.xlsx verified cleanly.
 
 Known Verification Limits and Boundaries
 ----------------------------------------

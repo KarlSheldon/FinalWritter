@@ -41,7 +41,7 @@ AiWiter includes an inline **UK English** spell checker backed by `Dictionaries/
 | Menu | Commands |
 | --- | --- |
 | **Project** | New, Open, Save (extension-aware), Save As, Save As Format (DOCX, ODT, RTF, HTML5, Markdown, AmigaGuide), Export (PDF, PostScript, ASCII, IFF FTXT, CSV), Import (Any/DataType, Text/Document, Table/Spreadsheet), Print, Print Merge, Page Setup, Preferences, About, Quit |
-| **Edit** | Undo, Cut, Copy, Paste, Paste Plain Text, Clipboard Unit (0-9), Clear Clipboard, Clear, Select All, Insert Date/Time/Page #/Merge Field, Update Date/Time, Copy Ruler, Paste Ruler |
+| **Edit** | Undo, Cut, Copy, Paste, Paste Special (`H`, Plain Text, Formatting Only, As Table, Smart Auto), Copy Special (Append Copy/Cut, Copy As Plain/HTML/Markdown/RTF), Clipboard (Clipboard Manager `Y`, Load/Save File, Next Unit, Units 0–3, Clear), Clear, Select All, Insert/Update Date/Time/Page/Merge, Copy/Paste Ruler |
 | **Page** | Fit Page Width, Fit Whole Page, View 25%–400%, Insert/Remove Page Break, Go To Page, Body/Left Master/Right Master/Header/Footer, Cycle Rulers |
 | **Toolbars** | Tabbed Toolbars (1 row/tab), Action Toolbar, Format Toolbar, Drawing Toolbar (independent checkmarks), Show All Toolbars, Hide All Toolbars |
 | **Text** | Open Font…, Font Picker…, Workbench Font… (`-`), SoftSerif/SoftSans/Topaz/Courier, Normal/Bold/Italic/Underline/StrikeThru, Type Specs, Paragraph & Tabs |
@@ -50,7 +50,7 @@ AiWiter includes an inline **UK English** spell checker backed by `Dictionaries/
 | **Styles** | Define, No Style, Body Text, Headline, Subhead 1, Subhead 2, Promote/Demote Outline |
 | **ARexx** | Other…, `AMacro_1`–`AMacro_5` |
 
-## 3. Supported File Formats, DataTypes & Full Clipboard
+## 3. Supported File Formats, DataTypes & Enhanced Clipboard
 
 ### Document Load & Save
 - **IFF `FORM SWRT`** (`.fw`): Native big-endian format storing `FVER`, `DOCP`, `FONT` (portable font table with name/path remapping), `STYL`, `ATTR`, `SECT` (Body, Left/Right Master, Header, Footer, plus `table_flags` in byte 23), and `GRFX` (vector objects + embedded raw IFF ILBM).
@@ -69,15 +69,17 @@ AiWiter includes an inline **UK English** spell checker backed by `Dictionaries/
 - **Spreadsheets & Tables**: **XLSX** (DEFLATE OOXML `sharedStrings.xml` + sheet XML), **ODS** (DEFLATE OpenDocument with `table:number-columns-repeated`), **SYLK** (`.slk`), **DIF** (`.dif`), **CSV**, and **TSV** (`Documents/BudgetQ4.{csv,slk,dif,xlsx,ods}`, `Documents/ImportShowcase.fw`). Auto-computes column widths, shaded headers, alternating rows, borders, and right-aligned numeric tabs.
 - **Text DataTypes fallback**: Native `datatypes.library` (`GID_TEXT`) for unrecognized text-bearing files on AmigaOS.
 
-### Full IFF Clipboard (`iffparse.library`, Units 0–9)
-- Rich text Copy/Cut/Paste via `FORM FTXT` (`CHRS` + `AWRT` rich attributes), preserving formatting across documents.
-- **Paste Plain Text** strips formatting and inserts at the current text attributes.
-- Graphics Copy/Cut/Paste via `FORM ILBM` (with `DTST_CLIPBOARD` picture fallback on AmigaOS).
-- Select active clipboard unit `0–9` via **Edit → Clipboard Unit (0-9)**, **Project → Preferences**, `CLIP_UNIT` in `Prefs/AiWiter.prefs`, `CLIPUNIT` ToolType, `--clip-unit <0..9>`, or ARexx `CLIPUNIT`.
+### Enhanced IFF Clipboard (`iffparse.library`, Units 0–9 & 16-Slot History)
+- **Rich Text & Tables**: `FORM FTXT` containing `CHRS` + `AWRT` character attributes + **`AWPF` paragraph formats** (preserving `table_flags`, tab stops, alignment, spacing, and indents across documents). External `FORM FTXT` is normalized via UTF-8 → Latin-1.
+- **Vector & Bitmap Graphics**: `FORM AWGR` (`GRFX` chunk) for Line/Ortho/Box/RoundBox/Oval vector graphics, `FORM ILBM`/`PBM` for bitmaps, and `DTST_CLIPBOARD` DataTypes picture fallback on AmigaOS. Unwraps IFF `CAT ` / `LIST` containers automatically.
+- **16-Slot History & Clipboard Manager (`R-Amiga+Y` / clickable `C:0` status badge / `--clip-manager`)**: Deduplicates by FNV-1a hash, supports pinning (survives ring eviction and unpinned clear), unit buttons `0–9` with live content summary, and Load/Save clipboard files.
+- **Paste Special (`R-Amiga+H`)**: Rich/Default, **Plain Text**, **Formatting Only (Format Painter)**, **As Table** (CSV/TSV/GFM pipe), and **Smart Auto-Detect** (RTF/HTML/Markdown/Table/ANSI/UTF-8).
+- **Copy Special**: **Append Copy**, **Append Cut**, and **Copy As** (Plain Text, HTML5, Markdown, RTF).
+- Select active clipboard unit `0–9` via **Clipboard Manager**, **Edit → Clipboard**, **Project → Preferences**, `CLIP_UNIT` in `Prefs/AiWiter.prefs`, `CLIPUNIT` ToolType, `--clip-unit <0..9>`, or ARexx `CLIPUNIT`.
 
 ## 4. ARexx Commands (RC: 0=OK, 5=Warn, 10=Fail, 20=Args, 100=Unknown)
 
-`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTODT|SAVEODT <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTHTML|SAVEHTML <file>`, `EXPORTMD|SAVEMD <file>`, `EXPORTGUIDE|SAVEGUIDE <file>`, `EXPORTCSV <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `IMPORT <file>`, `IMPORTTEXT <file>`, `IMPORTGFX <file>`, `IMPORTTABLE <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `PASTEPLAIN`, `CLIPUNIT [0..9]`, `CLIPCOPYTEXT <text>`, `CLIPGETTEXT`, `CLIPIMPORT <file>`, `CLIPEXPORT <file>`, `CLIPCLEAR`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `WBFONT <name> [size]`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `LIVESPELL <ON|OFF|TOGGLE>`, `CHECKINLINE`, `CLEARSPELL`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
+`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTODT|SAVEODT <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTHTML|SAVEHTML <file>`, `EXPORTMD|SAVEMD <file>`, `EXPORTGUIDE|SAVEGUIDE <file>`, `EXPORTCSV <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `IMPORT <file>`, `IMPORTTEXT <file>`, `IMPORTGFX <file>`, `IMPORTTABLE <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `PASTEPLAIN`, `PASTESTYLE`, `PASTETABLE`, `PASTESMART`, `COPYAPPEND`, `CUTAPPEND`, `COPYAS <PLAIN|HTML|MD|RTF>`, `CLIPUNIT [0..9]`, `COPYUNIT <0..9>`, `PASTEUNIT <0..9> [PLAIN]`, `CLIPINFO [unit]`, `CLIPHIST`, `CLIPPASTEHIST <idx> [PLAIN]`, `CLIPPIN <idx>`, `CLIPDELHIST <idx>`, `CLIPCLEARHIST [ALL]`, `CLIPMANAGER`, `CLIPCOPYTEXT <text>`, `CLIPGETTEXT`, `CLIPIMPORT <file>`, `CLIPEXPORT <file>`, `CLIPCLEAR`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `WBFONT <name> [size]`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `LIVESPELL <ON|OFF|TOGGLE>`, `CHECKINLINE`, `CLEARSPELL`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
 
 ## 5. Cursor Key Functions
 
@@ -94,4 +96,4 @@ AiWiter includes an inline **UK English** spell checker backed by `Dictionaries/
 
 ## 6. Keyboard Shortcuts (Right-Amiga)
 
-`N` New · `O` Open · `E` Import File/DataType · `T` Import Table/Sheet · `S` Save · `W` Save As · `P` Print · `Q` Quit · `Z` Undo · `X` Cut · `C` Copy · `V` Paste · `A` Select All · `B` Bold · `I` Italic · `U` Underline · `F` Find · `R` Replace · `L` Page Break · `G` Go To Page · `J` Bring Front · `K` Send Back · `0` Copy Ruler · `1` Paste Ruler · `3` Insert Date · `5` Insert Time · `7` Insert Page # · `=` Open Font · `-` Workbench Font · `[` Speller · `]` Thesaurus · `F1` Help · `F5` Statistics · `F7` Speller.
+`N` New · `O` Open · `E` Import File/DataType · `T` Import Table/Sheet · `S` Save · `W` Save As · `P` Print · `Q` Quit · `Z` Undo · `X` Cut · `C` Copy · `V` Paste · `H` Paste Special · `Y` Clipboard Manager · `A` Select All · `B` Bold · `I` Italic · `U` Underline · `F` Find · `R` Replace · `L` Page Break · `G` Go To Page · `J` Bring Front · `K` Send Back · `0` Copy Ruler · `1` Paste Ruler · `3` Insert Date · `5` Insert Time · `7` Insert Page # · `=` Open Font · `-` Workbench Font · `[` Speller · `]` Thesaurus · `F1` Help · `F5` Statistics · `F7` Speller.

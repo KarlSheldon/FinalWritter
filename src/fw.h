@@ -171,7 +171,11 @@ enum {
     FW_DLG_FILE_SAVE_GUIDE,
     FW_DLG_FILE_IMPORT_ANY,
     FW_DLG_FILE_IMPORT_TEXT,
-    FW_DLG_FILE_IMPORT_TABLE
+    FW_DLG_FILE_IMPORT_TABLE,
+    FW_DLG_CLIPBOARD,
+    FW_DLG_PASTE_SPECIAL,
+    FW_DLG_FILE_CLIP_IMPORT,
+    FW_DLG_FILE_CLIP_EXPORT
 };
 
 /* Table row flags stored in FwParaFmt.table_flags (SWRT byte 23) */
@@ -244,6 +248,29 @@ enum {
     FW_CMD_PASTE_PLAIN,
     FW_CMD_CLIP_UNIT_CYCLE,
     FW_CMD_CLIP_CLEAR,
+    FW_CMD_CLIP_MANAGER,
+    FW_CMD_PASTE_SPECIAL,
+    FW_CMD_PASTE_STYLE,
+    FW_CMD_PASTE_TABLE,
+    FW_CMD_PASTE_SMART,
+    FW_CMD_COPY_APPEND,
+    FW_CMD_CUT_APPEND,
+    FW_CMD_COPY_AS_PLAIN,
+    FW_CMD_COPY_AS_HTML,
+    FW_CMD_COPY_AS_MD,
+    FW_CMD_COPY_AS_RTF,
+    FW_CMD_CLIP_IMPORT_FILE,
+    FW_CMD_CLIP_EXPORT_FILE,
+    FW_CMD_CLIP_UNIT_0,
+    FW_CMD_CLIP_UNIT_1,
+    FW_CMD_CLIP_UNIT_2,
+    FW_CMD_CLIP_UNIT_3,
+    FW_CMD_CLIP_UNIT_4,
+    FW_CMD_CLIP_UNIT_5,
+    FW_CMD_CLIP_UNIT_6,
+    FW_CMD_CLIP_UNIT_7,
+    FW_CMD_CLIP_UNIT_8,
+    FW_CMD_CLIP_UNIT_9,
 
     /* Page menu (300..329) */
     FW_CMD_VIEW_50 = 301,
@@ -562,6 +589,8 @@ typedef struct FwDocument {
     uint8_t    *clip_attrs;
     FwTextAttr *clip_attr_defs;
     int         clip_attr_count;
+    FwParaFmt  *clip_para_fmts;
+    int         clip_para_count;
     int         clip_len;
     FwGraphic   clip_gfx;
     int         has_clip_gfx;
@@ -650,6 +679,7 @@ typedef struct FwOptions {
     int  init_dpi_x;
     int  init_dpi_y;
     int  init_clip_unit;
+    int  init_open_clip_mgr;
     const char *extra_fonts[8];
     int  extra_font_count;
     const char *extra_wb_fonts[8];
@@ -676,6 +706,34 @@ typedef struct FwOptions {
     const char *arexx_script;
 } FwOptions;
 
+/* Enhanced Clipboard History */
+#define FW_CLIP_HIST_MAX 16
+
+enum {
+    FW_CLIP_KIND_TEXT   = 0,
+    FW_CLIP_KIND_RICH   = 1,
+    FW_CLIP_KIND_TABLE  = 2,
+    FW_CLIP_KIND_IMAGE  = 3,
+    FW_CLIP_KIND_VECTOR = 4
+};
+
+enum {
+    FW_COPY_AS_PLAIN = 0,
+    FW_COPY_AS_HTML  = 1,
+    FW_COPY_AS_MD    = 2,
+    FW_COPY_AS_RTF   = 3
+};
+
+typedef struct FwClipHistItem {
+    uint8_t *iff_data;
+    size_t   iff_len;
+    uint32_t hash;
+    uint8_t  kind;
+    uint8_t  unit;
+    uint8_t  pinned;
+    char     preview[44];
+} FwClipHistItem;
+
 /* Hit region for UI mouse handling */
 typedef struct FwHitBox {
     int x, y, w, h;
@@ -692,6 +750,10 @@ typedef struct FwApp {
     FwPrefs     prefs;
     FwSpellDict dict;
     FwOptions   opts;
+
+    FwClipHistItem clip_hist[FW_CLIP_HIST_MAX];
+    int         clip_hist_count;
+    int         clip_hist_scroll;
 
     int         native_toolbar_active; /* 1 when toolbar.library v47 is active */
     int         active_tb_tab;         /* FW_TBTAB_ACTION/FORMAT/DRAW */
@@ -974,12 +1036,15 @@ const char *fw_table_get_cell(const FwTableGrid *g, int row, int col);
 int  fw_table_insert_grid(FwDocument *doc, const FwTableGrid *g);
 
 /* doc_formats.c */
+int  fw_import_rtf_mem(FwDocument *doc, const uint8_t *buf, size_t sz, char *err, size_t errcap);
 int  fw_import_rtf(FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_import_docx(FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_import_odt(FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_export_odt(const FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_html_mem(FwDocument *doc, const uint8_t *buf, size_t sz, char *err, size_t errcap);
 int  fw_import_html(FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_export_html(const FwDocument *doc, const char *path, char *err, size_t errcap);
+int  fw_import_markdown_mem(FwDocument *doc, const uint8_t *buf, size_t sz, char *err, size_t errcap);
 int  fw_import_markdown(FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_export_markdown(const FwDocument *doc, const char *path, char *err, size_t errcap);
 int  fw_import_amigaguide(FwDocument *doc, const char *path, char *err, size_t errcap);
@@ -1005,12 +1070,27 @@ int  fw_import_any_file(FwApp *app, const char *path, int insert_at_cursor, char
 /* clipboard.c */
 int  fw_clip_copy(FwApp *app);
 int  fw_clip_cut(FwApp *app);
+int  fw_clip_copy_append(FwApp *app);
+int  fw_clip_cut_append(FwApp *app);
+int  fw_clip_copy_as(FwApp *app, int fmt_mode);
 int  fw_clip_paste(FwApp *app, int plain_only);
+int  fw_clip_paste_style(FwApp *app);
+int  fw_clip_paste_table(FwApp *app);
+int  fw_clip_paste_smart(FwApp *app);
+int  fw_clip_copy_unit(FwApp *app, int unit);
+int  fw_clip_paste_unit(FwApp *app, int unit, int plain_only);
 void fw_clip_clear(FwApp *app);
 int  fw_clip_import_file(FwApp *app, const char *path, char *err, size_t errcap);
 int  fw_clip_export_file(FwApp *app, const char *path, char *err, size_t errcap);
 int  fw_clip_set_text(FwApp *app, const char *txt);
 int  fw_clip_get_text(FwApp *app, char *out, size_t cap);
+void fw_clip_hist_free(FwApp *app);
+int  fw_clip_hist_paste(FwApp *app, int idx, int plain_only);
+int  fw_clip_hist_toggle_pin(FwApp *app, int idx);
+int  fw_clip_hist_delete(FwApp *app, int idx);
+void fw_clip_hist_clear(FwApp *app, int keep_pinned);
+int  fw_clip_unit_summary(int unit, char *out, size_t cap);
+const char *fw_clip_kind_tag(uint8_t kind);
 
 /* spell.c */
 void fw_spell_init(FwSpellDict *d);
@@ -1086,6 +1166,7 @@ int  fw_plat_file_dialog(FwApp *app, int save_mode, const char *title,
                          const char *init_dir, char *out_path, size_t out_cap);
 int  fw_plat_clip_write(int unit, const uint8_t *iff_data, size_t iff_len);
 int  fw_plat_clip_read(int unit, uint8_t **out_iff, size_t *out_len);
+int  fw_plat_clip_inspect(int unit, char *form_id_out, size_t *size_out);
 void fw_plat_clip_clear(int unit);
 int  fw_plat_dt_probe(const char *path, char *group_out, size_t gcap, char *name_out, size_t ncap);
 int  fw_plat_dt_load_picture(const char *path, uint32_t **out_argb, int *out_w, int *out_h);

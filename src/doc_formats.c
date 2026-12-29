@@ -574,10 +574,9 @@ typedef struct RtfState {
     int        in_ftr;
 } RtfState;
 
-int fw_import_rtf(FwDocument *doc, const char *path, char *err, size_t errcap)
+int fw_import_rtf_mem(FwDocument *doc, const uint8_t *buf, size_t sz, char *err, size_t errcap)
 {
-    size_t sz = 0, i = 0;
-    uint8_t *buf = read_entire_file(path, &sz, 16 * 1024 * 1024);
+    size_t i = 0;
     RtfState *stk;
     int depth = 0, max_depth = 32;
     int font_map[32];
@@ -592,12 +591,12 @@ int fw_import_rtf(FwDocument *doc, const char *path, char *err, size_t errcap)
     FwTableGrid grid;
     DfBuf cell_buf;
 
-    if (!buf) {
-        if (err && errcap) snprintf(err, errcap, "Cannot open RTF %s", path);
+    if (!doc || !buf || sz == 0) {
+        if (err && errcap) snprintf(err, errcap, "Empty RTF buffer");
         return 0;
     }
     stk = (RtfState *)calloc((size_t)max_depth, sizeof(RtfState));
-    if (!stk) { free(buf); return 0; }
+    if (!stk) return 0;
 
     fw_doc_clear(doc);
     fw_table_init(&grid);
@@ -866,13 +865,26 @@ int fw_import_rtf(FwDocument *doc, const char *path, char *err, size_t errcap)
     fw_table_free(&grid);
     dfb_free(&cell_buf);
     free(stk);
-    free(buf);
     doc->active_sec = FW_SEC_BODY;
     doc->cur_para = 0;
     doc->cur_col = 0;
-    fw_strlcpy(doc->filename, path, sizeof(doc->filename));
     doc->modified = 0;
     return 1;
+}
+
+int fw_import_rtf(FwDocument *doc, const char *path, char *err, size_t errcap)
+{
+    size_t sz = 0;
+    uint8_t *buf = read_entire_file(path, &sz, 16 * 1024 * 1024);
+    int ok;
+    if (!buf) {
+        if (err && errcap) snprintf(err, errcap, "Cannot open RTF %s", path);
+        return 0;
+    }
+    ok = fw_import_rtf_mem(doc, buf, sz, err, errcap);
+    free(buf);
+    if (ok) fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+    return ok;
 }
 
 /* ==================== DOCX Loader ==================== */
@@ -1621,10 +1633,9 @@ static void apply_inline_css(const char *css, FwTextAttr *attr, FwParaFmt *pfmt)
     }
 }
 
-int fw_import_html(FwDocument *doc, const char *path, char *err, size_t errcap)
+int fw_import_html_mem(FwDocument *doc, const uint8_t *buf, size_t sz, char *err, size_t errcap)
 {
-    size_t sz = 0, i = 0;
-    uint8_t *buf = read_entire_file(path, &sz, 16 * 1024 * 1024);
+    size_t i = 0;
     FwTextAttr attr_stk[16];
     int adepth = 0;
     FwParaFmt pfmt;
@@ -1635,8 +1646,8 @@ int fw_import_html(FwDocument *doc, const char *path, char *err, size_t errcap)
     DfBuf cell_buf;
     int last_was_space = 1;
 
-    if (!buf) {
-        if (err && errcap) snprintf(err, errcap, "Cannot open HTML %s", path);
+    if (!doc || !buf || sz == 0) {
+        if (err && errcap) snprintf(err, errcap, "Empty HTML buffer");
         return 0;
     }
     fw_doc_clear(doc);
@@ -1785,13 +1796,26 @@ int fw_import_html(FwDocument *doc, const char *path, char *err, size_t errcap)
     }
     fw_table_free(&grid);
     dfb_free(&cell_buf);
-    free(buf);
     doc->active_sec = FW_SEC_BODY;
     doc->cur_para = 0;
     doc->cur_col = 0;
-    fw_strlcpy(doc->filename, path, sizeof(doc->filename));
     doc->modified = 0;
     return 1;
+}
+
+int fw_import_html(FwDocument *doc, const char *path, char *err, size_t errcap)
+{
+    size_t sz = 0;
+    uint8_t *buf = read_entire_file(path, &sz, 16 * 1024 * 1024);
+    int ok;
+    if (!buf) {
+        if (err && errcap) snprintf(err, errcap, "Cannot open HTML %s", path);
+        return 0;
+    }
+    ok = fw_import_html_mem(doc, buf, sz, err, errcap);
+    free(buf);
+    if (ok) fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+    return ok;
 }
 
 /* ==================== Markdown Exporter & Loader ==================== */
@@ -1919,21 +1943,20 @@ static int md_is_separator_row(const char *line)
     return saw_dash;
 }
 
-int fw_import_markdown(FwDocument *doc, const char *path, char *err, size_t errcap)
+int fw_import_markdown_mem(FwDocument *doc, const uint8_t *buf, size_t sz, char *err, size_t errcap)
 {
-    size_t sz = 0, pos = 0;
-    uint8_t *buf = read_entire_file(path, &sz, 16 * 1024 * 1024);
+    size_t pos = 0;
     int first_used = 0, in_tbl = 0, tbl_row = 0;
     FwTableGrid grid;
     char *line = NULL;
     size_t lcap = 4096;
 
-    if (!buf) {
-        if (err && errcap) snprintf(err, errcap, "Cannot open Markdown %s", path);
+    if (!doc || !buf || sz == 0) {
+        if (err && errcap) snprintf(err, errcap, "Empty Markdown buffer");
         return 0;
     }
     line = (char *)malloc(lcap);
-    if (!line) { free(buf); return 0; }
+    if (!line) return 0;
     fw_doc_clear(doc);
     fw_table_init(&grid);
 
@@ -2024,13 +2047,26 @@ int fw_import_markdown(FwDocument *doc, const char *path, char *err, size_t errc
     }
     fw_table_free(&grid);
     free(line);
-    free(buf);
     doc->active_sec = FW_SEC_BODY;
     doc->cur_para = 0;
     doc->cur_col = 0;
-    fw_strlcpy(doc->filename, path, sizeof(doc->filename));
     doc->modified = 0;
     return 1;
+}
+
+int fw_import_markdown(FwDocument *doc, const char *path, char *err, size_t errcap)
+{
+    size_t sz = 0;
+    uint8_t *buf = read_entire_file(path, &sz, 16 * 1024 * 1024);
+    int ok;
+    if (!buf) {
+        if (err && errcap) snprintf(err, errcap, "Cannot open Markdown %s", path);
+        return 0;
+    }
+    ok = fw_import_markdown_mem(doc, buf, sz, err, errcap);
+    free(buf);
+    if (ok) fw_strlcpy(doc->filename, path, sizeof(doc->filename));
+    return ok;
 }
 
 /* ==================== AmigaGuide Exporter & Loader ==================== */

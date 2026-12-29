@@ -54,6 +54,7 @@ static int is_file_dlg_id(int dlg_id)
            dlg_id == FW_DLG_FILE_EXPORT_PDF ||
            dlg_id == FW_DLG_FILE_IMPORT_ANY || dlg_id == FW_DLG_FILE_IMPORT_TEXT ||
            dlg_id == FW_DLG_FILE_IMPORT_TABLE ||
+           dlg_id == FW_DLG_FILE_CLIP_IMPORT || dlg_id == FW_DLG_FILE_CLIP_EXPORT ||
            dlg_id == FW_DLG_FILE_ILBM || dlg_id == FW_DLG_FILE_MERGE ||
            dlg_id == FW_DLG_FILE_AREXX || dlg_id == FW_DLG_FILE_FONT;
 }
@@ -126,6 +127,12 @@ static void exec_file_dlg_choice(FwApp *app, int dlg_id, const char *chosen)
             app->layout.dirty = 1;
             fw_ui_set_status(app, "Inserted table from %s", chosen);
         } else fw_ui_set_status(app, "Table error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_CLIP_IMPORT) {
+        if (!fw_clip_import_file(app, chosen, err, sizeof(err)))
+            fw_ui_set_status(app, "Clipboard load error: %s", err);
+    } else if (dlg_id == FW_DLG_FILE_CLIP_EXPORT) {
+        if (!fw_clip_export_file(app, chosen, err, sizeof(err)))
+            fw_ui_set_status(app, "Clipboard save error: %s", err);
     } else if (dlg_id == FW_DLG_FILE_ILBM) {
         if (fw_import_graphic_file(app, chosen, err, sizeof(err))) {
             fw_ui_set_status(app, "Inserted graphic: %s", chosen);
@@ -160,7 +167,8 @@ static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const ch
         int is_save = (dlg_id == FW_DLG_FILE_SAVE || dlg_id == FW_DLG_FILE_SAVE_DOCX ||
                        dlg_id == FW_DLG_FILE_SAVE_ODT || dlg_id == FW_DLG_FILE_SAVE_RTF ||
                        dlg_id == FW_DLG_FILE_SAVE_HTML || dlg_id == FW_DLG_FILE_SAVE_MD ||
-                       dlg_id == FW_DLG_FILE_SAVE_GUIDE || dlg_id == FW_DLG_FILE_EXPORT_PDF);
+                       dlg_id == FW_DLG_FILE_SAVE_GUIDE || dlg_id == FW_DLG_FILE_EXPORT_PDF ||
+                       dlg_id == FW_DLG_FILE_CLIP_EXPORT);
         const char *title =
             dlg_id == FW_DLG_FILE_SAVE ? "Save Document" :
             dlg_id == FW_DLG_FILE_SAVE_DOCX ? "Save As DOCX" :
@@ -173,6 +181,8 @@ static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const ch
             dlg_id == FW_DLG_FILE_IMPORT_ANY ? "Import DataType / File" :
             dlg_id == FW_DLG_FILE_IMPORT_TEXT ? "Import Text / Document" :
             dlg_id == FW_DLG_FILE_IMPORT_TABLE ? "Import Table / Spreadsheet" :
+            dlg_id == FW_DLG_FILE_CLIP_IMPORT ? "Load Clipboard File" :
+            dlg_id == FW_DLG_FILE_CLIP_EXPORT ? "Save Clipboard File" :
             dlg_id == FW_DLG_FILE_ILBM ? "Insert Graphic (ILBM/PNG/BMP/GIF/DT)" :
             dlg_id == FW_DLG_FILE_FONT ? "Open Font" : "Select File";
         int rc = app->on_file_dialog(app, is_save, title, init_dir, chosen, sizeof(chosen));
@@ -273,6 +283,13 @@ static void populate_opt_dlg(FwApp *app)
             fw_strlcpy(app->dlg_items[0], "(No graphic selected)", 48);
             app->dlg_item_count = 1;
         }
+    } else if (app->dlg_id == FW_DLG_PASTE_SPECIAL) {
+        fw_strlcpy(app->dlg_items[0], "Rich Text / Graphic / Vector (Default)", 48);
+        fw_strlcpy(app->dlg_items[1], "Plain Text (Strip Formatting)", 48);
+        fw_strlcpy(app->dlg_items[2], "Formatting Only (Format Painter)", 48);
+        fw_strlcpy(app->dlg_items[3], "As Table (CSV / TSV / Markdown Pipe)", 48);
+        fw_strlcpy(app->dlg_items[4], "Smart Auto (RTF / HTML / MD / Table)", 48);
+        app->dlg_item_count = 5;
     }
 }
 
@@ -351,6 +368,15 @@ int fw_exec_command(FwApp *app, int cmd_id)
             return 1;
         }
         return 0;
+    }
+
+    if (cmd_id >= FW_CMD_CLIP_UNIT_0 && cmd_id <= FW_CMD_CLIP_UNIT_9) {
+        int u = cmd_id - FW_CMD_CLIP_UNIT_0;
+        app->prefs.clip_unit = (uint8_t)u;
+        fw_ui_set_status(app, "Clipboard unit: %d", u);
+        app->dirty_render = 1;
+        fw_ui_sync_chrome(app);
+        return 1;
     }
 
     switch (cmd_id) {
@@ -457,6 +483,37 @@ int fw_exec_command(FwApp *app, int cmd_id)
             break;
         case FW_CMD_CLIP_CLEAR:
             fw_clip_clear(app); break;
+        case FW_CMD_CLIP_MANAGER:
+            app->dlg_id = FW_DLG_CLIPBOARD;
+            app->dlg_sel_idx = 0;
+            app->clip_hist_scroll = 0;
+            break;
+        case FW_CMD_PASTE_SPECIAL:
+            app->dlg_id = FW_DLG_PASTE_SPECIAL;
+            populate_opt_dlg(app);
+            break;
+        case FW_CMD_PASTE_STYLE:
+            fw_clip_paste_style(app); break;
+        case FW_CMD_PASTE_TABLE:
+            fw_clip_paste_table(app); break;
+        case FW_CMD_PASTE_SMART:
+            fw_clip_paste_smart(app); break;
+        case FW_CMD_COPY_APPEND:
+            fw_clip_copy_append(app); break;
+        case FW_CMD_CUT_APPEND:
+            fw_clip_cut_append(app); break;
+        case FW_CMD_COPY_AS_PLAIN:
+            fw_clip_copy_as(app, FW_COPY_AS_PLAIN); break;
+        case FW_CMD_COPY_AS_HTML:
+            fw_clip_copy_as(app, FW_COPY_AS_HTML); break;
+        case FW_CMD_COPY_AS_MD:
+            fw_clip_copy_as(app, FW_COPY_AS_MD); break;
+        case FW_CMD_COPY_AS_RTF:
+            fw_clip_copy_as(app, FW_COPY_AS_RTF); break;
+        case FW_CMD_CLIP_IMPORT_FILE:
+            open_file_dlg(app, FW_DLG_FILE_CLIP_IMPORT, app->prefs.doc_drawer, ""); break;
+        case FW_CMD_CLIP_EXPORT_FILE:
+            open_file_dlg(app, FW_DLG_FILE_CLIP_EXPORT, app->prefs.doc_drawer, "ClipUnit.iff"); break;
         case FW_CMD_CLEAR:
             if (app->doc.sel_active) { fw_doc_push_undo(&app->doc); fw_doc_delete_selection(&app->doc); app->layout.dirty = 1; }
             break;
@@ -942,6 +999,58 @@ static void handle_dlg_hit(FwApp *app, int param)
             else if (param == 105) g->locked = !g->locked;
             populate_opt_dlg(app);
         }
+    } else if (app->dlg_id == FW_DLG_PASTE_SPECIAL) {
+        if (param == 100) fw_clip_paste(app, 0);
+        else if (param == 101) fw_clip_paste(app, 1);
+        else if (param == 102) fw_clip_paste_style(app);
+        else if (param == 103) fw_clip_paste_table(app);
+        else if (param == 104) fw_clip_paste_smart(app);
+        if (param >= 100 || param == 1) app->dlg_id = FW_DLG_NONE;
+    } else if (app->dlg_id == FW_DLG_CLIPBOARD) {
+        if (param >= 200 && param <= 209) {
+            app->prefs.clip_unit = (uint8_t)(param - 200);
+            fw_ui_set_status(app, "Clipboard unit: %d", param - 200);
+        } else if (param >= 100 && param - 100 < app->clip_hist_count) {
+            app->dlg_sel_idx = param - 100;
+        } else if (param == 3 && app->clip_hist_scroll > 0) {
+            app->clip_hist_scroll--;
+        } else if (param == 4 && app->clip_hist_scroll + 8 < app->clip_hist_count) {
+            app->clip_hist_scroll++;
+        } else if (param == 1) {
+            if (app->clip_hist_count > 0 && app->dlg_sel_idx >= 0 && app->dlg_sel_idx < app->clip_hist_count)
+                fw_clip_hist_paste(app, app->dlg_sel_idx, 0);
+            else
+                fw_clip_paste(app, 0);
+            app->dlg_id = FW_DLG_NONE;
+        } else if (param == 5) {
+            if (app->clip_hist_count > 0 && app->dlg_sel_idx >= 0 && app->dlg_sel_idx < app->clip_hist_count)
+                fw_clip_hist_paste(app, app->dlg_sel_idx, 1);
+            else
+                fw_clip_paste(app, 1);
+            app->dlg_id = FW_DLG_NONE;
+        } else if (param == 6) {
+            fw_clip_paste_table(app);
+            app->dlg_id = FW_DLG_NONE;
+        } else if (param == 7) {
+            fw_clip_paste_style(app);
+            app->dlg_id = FW_DLG_NONE;
+        } else if (param == 8) {
+            if (app->clip_hist_count > 0) fw_clip_hist_toggle_pin(app, app->dlg_sel_idx);
+        } else if (param == 9) {
+            open_file_dlg(app, FW_DLG_FILE_CLIP_IMPORT, app->prefs.doc_drawer, "");
+        } else if (param == 10) {
+            open_file_dlg(app, FW_DLG_FILE_CLIP_EXPORT, app->prefs.doc_drawer, "ClipUnit.iff");
+        } else if (param == 11) {
+            if (app->clip_hist_count > 0) {
+                fw_clip_hist_delete(app, app->dlg_sel_idx);
+                if (app->dlg_sel_idx >= app->clip_hist_count && app->clip_hist_count > 0)
+                    app->dlg_sel_idx = app->clip_hist_count - 1;
+            }
+        } else if (param == 12) {
+            fw_clip_hist_clear(app, 1);
+            fw_clip_clear(app);
+            app->dlg_sel_idx = 0;
+        }
     }
     app->dirty_render = 1;
 }
@@ -1169,6 +1278,8 @@ void fw_ui_key_down(FwApp *app, int ch, int special_key, int shift, int ctrl, in
             case 'x': fw_exec_command(app, FW_CMD_CUT); return;
             case 'c': fw_exec_command(app, FW_CMD_COPY); return;
             case 'v': fw_exec_command(app, FW_CMD_PASTE); return;
+            case 'h': fw_exec_command(app, FW_CMD_PASTE_SPECIAL); return;
+            case 'y': fw_exec_command(app, FW_CMD_CLIP_MANAGER); return;
             case 'a': fw_exec_command(app, FW_CMD_SELECT_ALL); return;
             case 'b': fw_exec_command(app, FW_CMD_STYLE_BOLD); return;
             case 'i': fw_exec_command(app, FW_CMD_STYLE_ITALIC); return;

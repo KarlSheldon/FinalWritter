@@ -89,9 +89,29 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Cut",             (STRPTR)"X", 0, 0, (APTR)FW_CMD_CUT },
     { NM_ITEM,  (STRPTR)"Copy",            (STRPTR)"C", 0, 0, (APTR)FW_CMD_COPY },
     { NM_ITEM,  (STRPTR)"Paste",           (STRPTR)"V", 0, 0, (APTR)FW_CMD_PASTE },
-    { NM_ITEM,  (STRPTR)"Paste Plain Text", 0,          0, 0, (APTR)FW_CMD_PASTE_PLAIN },
-    { NM_ITEM,  (STRPTR)"Clipboard Unit (0-9)", 0,      0, 0, (APTR)FW_CMD_CLIP_UNIT_CYCLE },
-    { NM_ITEM,  (STRPTR)"Clear Clipboard", 0,           0, 0, (APTR)FW_CMD_CLIP_CLEAR },
+    { NM_ITEM,  (STRPTR)"Paste Special",   0,           0, 0, 0 },
+    { NM_SUB,   (STRPTR)"Paste Special...", (STRPTR)"H", 0, 0, (APTR)FW_CMD_PASTE_SPECIAL },
+    { NM_SUB,   (STRPTR)"Paste Plain Text", 0,           0, 0, (APTR)FW_CMD_PASTE_PLAIN },
+    { NM_SUB,   (STRPTR)"Paste Formatting Only", 0,      0, 0, (APTR)FW_CMD_PASTE_STYLE },
+    { NM_SUB,   (STRPTR)"Paste As Table",   0,           0, 0, (APTR)FW_CMD_PASTE_TABLE },
+    { NM_SUB,   (STRPTR)"Paste Smart (Auto)", 0,        0, 0, (APTR)FW_CMD_PASTE_SMART },
+    { NM_ITEM,  (STRPTR)"Copy Special",    0,           0, 0, 0 },
+    { NM_SUB,   (STRPTR)"Append Copy",     0,           0, 0, (APTR)FW_CMD_COPY_APPEND },
+    { NM_SUB,   (STRPTR)"Append Cut",      0,           0, 0, (APTR)FW_CMD_CUT_APPEND },
+    { NM_SUB,   (STRPTR)"Copy As Plain Text", 0,        0, 0, (APTR)FW_CMD_COPY_AS_PLAIN },
+    { NM_SUB,   (STRPTR)"Copy As HTML",    0,           0, 0, (APTR)FW_CMD_COPY_AS_HTML },
+    { NM_SUB,   (STRPTR)"Copy As Markdown", 0,          0, 0, (APTR)FW_CMD_COPY_AS_MD },
+    { NM_SUB,   (STRPTR)"Copy As RTF",     0,           0, 0, (APTR)FW_CMD_COPY_AS_RTF },
+    { NM_ITEM,  (STRPTR)"Clipboard",       0,           0, 0, 0 },
+    { NM_SUB,   (STRPTR)"Clipboard Manager...", (STRPTR)"Y", 0, 0, (APTR)FW_CMD_CLIP_MANAGER },
+    { NM_SUB,   (STRPTR)"Load Clipboard File...", 0,    0, 0, (APTR)FW_CMD_CLIP_IMPORT_FILE },
+    { NM_SUB,   (STRPTR)"Save Clipboard File...", 0,    0, 0, (APTR)FW_CMD_CLIP_EXPORT_FILE },
+    { NM_SUB,   (STRPTR)"Next Unit (0-9)", 0,           0, 0, (APTR)FW_CMD_CLIP_UNIT_CYCLE },
+    { NM_SUB,   (STRPTR)"Unit 0",          0,           0, 0, (APTR)FW_CMD_CLIP_UNIT_0 },
+    { NM_SUB,   (STRPTR)"Unit 1",          0,           0, 0, (APTR)FW_CMD_CLIP_UNIT_1 },
+    { NM_SUB,   (STRPTR)"Unit 2",          0,           0, 0, (APTR)FW_CMD_CLIP_UNIT_2 },
+    { NM_SUB,   (STRPTR)"Unit 3",          0,           0, 0, (APTR)FW_CMD_CLIP_UNIT_3 },
+    { NM_SUB,   (STRPTR)"Clear Clipboard", 0,           0, 0, (APTR)FW_CMD_CLIP_CLEAR },
     { NM_ITEM,  (STRPTR)"Clear",           0,           0, 0, (APTR)FW_CMD_CLEAR },
     { NM_ITEM,  (STRPTR)"Select All",      (STRPTR)"A", 0, 0, (APTR)FW_CMD_SELECT_ALL },
     { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
@@ -995,23 +1015,44 @@ int fw_plat_clip_read(int unit, uint8_t **out_iff, size_t *out_len)
                 InitIFFasClip(iff);
                 if (OpenIFF(iff, IFFF_READ) == 0) {
                     LONG err;
+                    int form_depth = 0;
+                    int cur_depth = 0;
                     for (;;) {
                         struct ContextNode *cn;
                         err = ParseIFF(iff, IFFPARSE_RAWSTEP);
-                        if (err == IFFERR_EOC) continue;
+                        if (err == IFFERR_EOC) {
+                            if (cur_depth > 0) cur_depth--;
+                            if (got_form && cur_depth < form_depth) break;
+                            continue;
+                        }
                         if (err != 0) break;
                         cn = CurrentChunk(iff);
                         if (!cn) continue;
+                        cur_depth++;
+                        if (cn->cn_ID == ID_CAT || cn->cn_ID == ID_LIST) {
+                            /* Enter CAT/LIST container to inspect nested FORMs */
+                            continue;
+                        }
                         if (cn->cn_ID == ID_FORM && !got_form) {
-                            cap = 4096;
-                            buf = (uint8_t *)malloc(cap);
-                            if (!buf) break;
-                            memcpy(buf, "FORM", 4);
-                            fw_write_be32(buf + 4, 4);
-                            fw_write_be32(buf + 8, (uint32_t)cn->cn_Type);
-                            len = 12;
-                            got_form = 1;
-                        } else if (got_form && cn->cn_ID != ID_FORM && cn->cn_Size >= 0) {
+                            LONG t = cn->cn_Type;
+                            int is_pref = (t == (LONG)0x46545854U /* FTXT */ ||
+                                           t == (LONG)0x494C424DU /* ILBM */ ||
+                                           t == (LONG)0x50424D20U /* PBM  */ ||
+                                           t == (LONG)0x41574752U /* AWGR */);
+                            if (is_pref || !buf) {
+                                free(buf);
+                                cap = 4096;
+                                buf = (uint8_t *)malloc(cap);
+                                if (!buf) break;
+                                memcpy(buf, "FORM", 4);
+                                fw_write_be32(buf + 4, 4);
+                                fw_write_be32(buf + 8, (uint32_t)t);
+                                len = 12;
+                                got_form = is_pref ? 1 : 0;
+                                form_depth = cur_depth;
+                            }
+                        } else if (got_form && cur_depth == form_depth + 1 &&
+                                   cn->cn_ID != ID_FORM && cn->cn_Size >= 0) {
                             size_t csz = (size_t)cn->cn_Size;
                             size_t pad = csz & 1U;
                             if (len + 8 + csz + pad > 8U * 1024U * 1024U) break;
@@ -1048,6 +1089,28 @@ int fw_plat_clip_read(int unit, uint8_t **out_iff, size_t *out_len)
     }
     free(buf);
     return clip_fb_read(unit, out_iff, out_len);
+}
+
+int fw_plat_clip_inspect(int unit, char *form_id_out, size_t *size_out)
+{
+    uint8_t *iff = NULL;
+    size_t len = 0;
+    if (form_id_out) form_id_out[0] = '\0';
+    if (size_out) *size_out = 0;
+    if (!fw_plat_clip_read(unit, &iff, &len) || !iff || len < 12 || memcmp(iff, "FORM", 4) != 0) {
+        free(iff);
+        return 0;
+    }
+    if (form_id_out) {
+        form_id_out[0] = (char)iff[8];
+        form_id_out[1] = (char)iff[9];
+        form_id_out[2] = (char)iff[10];
+        form_id_out[3] = (char)iff[11];
+        form_id_out[4] = '\0';
+    }
+    if (size_out) *size_out = len;
+    free(iff);
+    return 1;
 }
 
 void fw_plat_clip_clear(int unit)

@@ -44,6 +44,7 @@ static void print_help(void)
     printf("  --import-gfx <file> Insert graphic (ILBM/PBM/PNG/BMP/GIF/PNM/TGA/DT)\n");
     printf("  --import-table <f>  Insert table/spreadsheet (XLSX/ODS/SYLK/DIF/CSV/TSV)\n");
     printf("  --clip-unit <0..9>  Set Amiga clipboard.device unit (default 0)\n");
+    printf("  --clip-manager      Open Clipboard Manager & History dialog\n");
     printf("  --merge <csv> <out> Perform Print Merge with CSV data file\n");
     printf("  --arexx <script>    Execute ARexx macro script\n");
     printf("  --font <path>       Load TTF/OTF/Intellifont/WB .font file (up to 8x)\n");
@@ -115,6 +116,7 @@ int main(int argc, char **argv)
                 int cu = atoi(argv[++i]);
                 if (cu >= 0 && cu <= 9) app.opts.init_clip_unit = cu;
             }
+            else if (strcmp(a, "--clip-manager") == 0) app.opts.init_open_clip_mgr = 1;
             else if (strcmp(a, "--dump") == 0 && i + 1 < argc) app.opts.dump_ppm = argv[++i];
             else if (strcmp(a, "--stats") == 0) app.opts.batch_stats = 1;
             else if (strcmp(a, "--spell") == 0) app.opts.batch_spell = 1;
@@ -370,6 +372,9 @@ int main(int argc, char **argv)
             if (!fw_print_merge(&app.doc, app.opts.merge_csv, app.opts.merge_out, 0, &recs, err, sizeof(err))) {
                 fprintf(stderr, "Print merge failed: %s\n", err); rc = 10;
             } else printf("Print merged %d record(s) -> %s\n", recs, app.opts.merge_out);
+        }
+        if (app.opts.init_open_clip_mgr) {
+            fw_exec_command(&app, FW_CMD_CLIP_MANAGER);
         }
         if (app.opts.dump_ppm) {
             fw_render(&app);

@@ -158,6 +158,36 @@ int fw_plat_clip_read(int unit, uint8_t **out_iff, size_t *out_len)
     return 0;
 }
 
+int fw_plat_clip_inspect(int unit, char *form_id_out, size_t *size_out)
+{
+    const uint8_t *data = NULL;
+    size_t len = 0;
+    uint8_t *tmp = NULL;
+    if (form_id_out) form_id_out[0] = '\0';
+    if (size_out) *size_out = 0;
+    if (unit < 0 || unit > 9) unit = 0;
+    if (g_host_clip[unit].data && g_host_clip[unit].len >= 12) {
+        data = g_host_clip[unit].data;
+        len = g_host_clip[unit].len;
+    } else if (unit == 0 && fw_plat_clip_read(0, &tmp, &len) && tmp && len >= 12) {
+        data = tmp;
+    }
+    if (!data || len < 12 || memcmp(data, "FORM", 4) != 0) {
+        free(tmp);
+        return 0;
+    }
+    if (form_id_out) {
+        form_id_out[0] = (char)data[8];
+        form_id_out[1] = (char)data[9];
+        form_id_out[2] = (char)data[10];
+        form_id_out[3] = (char)data[11];
+        form_id_out[4] = '\0';
+    }
+    if (size_out) *size_out = len;
+    free(tmp);
+    return 1;
+}
+
 void fw_plat_clip_clear(int unit)
 {
     if (unit < 0 || unit > 9) unit = 0;

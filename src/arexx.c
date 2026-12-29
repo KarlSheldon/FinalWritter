@@ -228,6 +228,77 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         return 0;
     }
     if (fw_strcasecmp(cmd, "CLIPCLEAR") == 0) { fw_exec_command(app, FW_CMD_CLIP_CLEAR); return 0; }
+    if (fw_strcasecmp(cmd, "COPYAPPEND") == 0) { return fw_clip_copy_append(app) ? 0 : 5; }
+    if (fw_strcasecmp(cmd, "CUTAPPEND") == 0) { return fw_clip_cut_append(app) ? 0 : 5; }
+    if (fw_strcasecmp(cmd, "PASTESTYLE") == 0) { return fw_clip_paste_style(app) ? 0 : 5; }
+    if (fw_strcasecmp(cmd, "PASTETABLE") == 0) { return fw_clip_paste_table(app) ? 0 : 5; }
+    if (fw_strcasecmp(cmd, "PASTESMART") == 0) { return fw_clip_paste_smart(app) ? 0 : 5; }
+    if (fw_strcasecmp(cmd, "COPYAS") == 0) {
+        int mode = -1;
+        strip_quotes(arg);
+        if (fw_strcasecmp(arg, "PLAIN") == 0 || fw_strcasecmp(arg, "TXT") == 0) mode = FW_COPY_AS_PLAIN;
+        else if (fw_strcasecmp(arg, "HTML") == 0) mode = FW_COPY_AS_HTML;
+        else if (fw_strcasecmp(arg, "MD") == 0 || fw_strcasecmp(arg, "MARKDOWN") == 0) mode = FW_COPY_AS_MD;
+        else if (fw_strcasecmp(arg, "RTF") == 0) mode = FW_COPY_AS_RTF;
+        else return 20;
+        return fw_clip_copy_as(app, mode) ? 0 : 5;
+    }
+    if (fw_strcasecmp(cmd, "CLIPINFO") == 0) {
+        int u = arg[0] ? atoi(arg) : (int)(app->prefs.clip_unit % 10);
+        if (u < 0 || u > 9) return 20;
+        if (reply && reply_cap) fw_clip_unit_summary(u, reply, reply_cap);
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "CLIPHIST") == 0) {
+        if (reply && reply_cap) {
+            snprintf(reply, reply_cap, "HIST %d", app->clip_hist_count);
+            if (app->clip_hist_count > 0) {
+                char extra[80];
+                snprintf(extra, sizeof(extra), " [%s%s] %.32s",
+                         app->clip_hist[0].pinned ? "P:" : "",
+                         fw_clip_kind_tag(app->clip_hist[0].kind),
+                         app->clip_hist[0].preview);
+                if (strlen(reply) + strlen(extra) < reply_cap) strcat(reply, extra);
+            }
+        }
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "CLIPPASTEHIST") == 0) {
+        int idx = -1, plain = 0;
+        char opt[16] = "";
+        if (sscanf(arg, "%d %15s", &idx, opt) < 1 || idx < 0) return 20;
+        if (opt[0] && fw_strcasecmp(opt, "PLAIN") == 0) plain = 1;
+        return fw_clip_hist_paste(app, idx, plain) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "CLIPPIN") == 0) {
+        if (!arg[0]) return 20;
+        return fw_clip_hist_toggle_pin(app, atoi(arg)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "CLIPDELHIST") == 0) {
+        if (!arg[0]) return 20;
+        return fw_clip_hist_delete(app, atoi(arg)) ? 0 : 10;
+    }
+    if (fw_strcasecmp(cmd, "CLIPCLEARHIST") == 0) {
+        strip_quotes(arg);
+        fw_clip_hist_clear(app, fw_strcasecmp(arg, "ALL") == 0 ? 0 : 1);
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "COPYUNIT") == 0) {
+        int u = atoi(arg);
+        if (!arg[0] || u < 0 || u > 9) return 20;
+        return fw_clip_copy_unit(app, u) ? 0 : 5;
+    }
+    if (fw_strcasecmp(cmd, "PASTEUNIT") == 0) {
+        int u = -1, plain = 0;
+        char opt[16] = "";
+        if (sscanf(arg, "%d %15s", &u, opt) < 1 || u < 0 || u > 9) return 20;
+        if (opt[0] && fw_strcasecmp(opt, "PLAIN") == 0) plain = 1;
+        return fw_clip_paste_unit(app, u, plain) ? 0 : 5;
+    }
+    if (fw_strcasecmp(cmd, "CLIPMANAGER") == 0) {
+        fw_exec_command(app, FW_CMD_CLIP_MANAGER);
+        return 0;
+    }
     if (fw_strcasecmp(cmd, "SELECTALL") == 0) { fw_exec_command(app, FW_CMD_SELECT_ALL); return 0; }
     if (fw_strcasecmp(cmd, "INSERTDATE") == 0) { fw_exec_command(app, FW_CMD_INSERT_DATE); return 0; }
     if (fw_strcasecmp(cmd, "INSERTTIME") == 0) { fw_exec_command(app, FW_CMD_INSERT_TIME); return 0; }

@@ -33,18 +33,23 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
     - **Graphics**: IFF `FORM ILBM` (1–8b CMAP + ByteRun1 + 24-bit planar) & `FORM PBM` (8-bit DeluxePaint), **PNG** (Gray/RGB/Indexed/GA/RGBA + `tRNS`), **BMP** (1/4/8/24/32-bit BI_RGB), **GIF** (GIF87a/89a LZW + transparency + interlace), **PNM** (P1–P6), **TGA** (types 2/3/10/11), plus AmigaOS DataTypes picture fallback. Encodes imported graphics to 24-bit ByteRun1 `FORM ILBM`.
     - **Spreadsheets & Tables**: **XLSX** (DEFLATE OOXML `sharedStrings.xml` + sheet XML), **ODS** (DEFLATE OpenDocument with `number-columns-repeated`), **SYLK (`.slk`)**, **DIF (`.dif`)**, **CSV**, and **TSV** — imported as formatted WYSIWYG tables with auto column widths, shaded headers, alternating row tint, borders, and right-aligned numeric columns.
     - **Sample assets**: `Documents/ImportShowcase.fw`, `Documents/BudgetQ4.{csv,slk,dif,xlsx,ods}`, `ClipArt/AmigaChart.png`, `ClipArt/AmigaBadge.bmp`, `ClipArt/AmigaStar.gif`.
-  - **Full IFF Clipboard Support**: Native AmigaOS `iffparse.library` units **0–9** (`CLIPUNIT` ToolType / `CLIP_UNIT` pref / `Edit → Clipboard Unit`), rich text (`FORM FTXT` `CHRS` + `AWRT` attribute chunk), **Paste Plain Text**, graphics (`FORM ILBM` copy/cut/paste), DataTypes `DTST_CLIPBOARD` picture fallback, clipboard file import/export, and ARexx clipboard commands.
+  - **Enhanced IFF Clipboard Support**:
+    - Native AmigaOS `iffparse.library` units **0–9** (with `CAT`/`LIST` container unwrap, `CLIPUNIT` ToolType / `CLIP_UNIT` pref / quick unit buttons `0–9`).
+    - Rich text (`FORM FTXT` `CHRS` + `AWRT` attrs + **`AWPF` paragraph/table formatting** preserving `table_flags` and tab stops), **vector graphics (`FORM AWGR` / `GRFX`)**, bitmap graphics (`FORM ILBM`/`PBM` + DataTypes `DTST_CLIPBOARD` fallback), and **UTF-8 → Latin-1 normalization** on external text.
+    - **16-slot Clipboard History** ring buffer with FNV-1a deduplication, pinning, eviction of oldest unpinned items, and interactive **Clipboard Manager & History** dialog (`R-Amiga+Y`, clickable **`C:0`** status-bar badge, `--clip-manager`).
+    - **Paste Special (`R-Amiga+H`)**: Rich/Default, **Plain Text**, **Formatting Only (Format Painter)**, **As Table** (CSV/TSV/GFM pipe), and **Smart Auto-Detect** (RTF/HTML/Markdown/Table/ANSI/UTF-8).
+    - **Copy Special**: **Append Copy**, **Append Cut**, and **Copy As** (Plain Text, HTML5, Markdown, RTF), plus clipboard file Load/Save.
   - Vector drawing tools (Line, Ortho-Line, Box, Rounded Box, Oval, Bring Front / Send Back, Lock / Unlock) and **CSV Print Merge**.
 - **UK English Inline Spell Checker, Thesaurus & ARexx**:
   - **Inline UK English Spell Checker** backed by `Dictionaries/English_UK.dict` (**72,804** words derived from `wbritish`/SCOWL with explicit US-only spelling rejection, US→UK direct suggestions such as `color→colour` / `center→centre` / `gray→grey`, transposition/core tiebreakers, single-allocation arena loader for 68060 speed, and `User.dict` overrides; see `Dictionaries/DICT_LICENSE.txt` and sample `Documents/UKSpellDemo.fw`).
   - Underlines spelling mistakes and US-only spellings directly beneath the baseline with a crisp **red wavy squiggle** (`0xFFD81818`).
   - Two selectable modes: **Live (while working)** (default ON) or **Manual (check after working)** — switch via **Extras → Live Spell Check (UK)**, **Extras → Check Spelling Inline**, **Extras → Clear Spell Marks**, **Project → Preferences → UK Spell**, or the clickable **`UK:Live` / `UK:Man` / `UK:Chk`** status-bar badge. Persists via `LIVE_SPELL` in `Prefs/AiWiter.prefs`.
-  - Built-in Speller dialog (`F7`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `WBFONT`, `EXPORTPDF`, `EXPORTDOCX`/`SAVEDOCX`, `EXPORTODT`/`SAVEODT`, `EXPORTRTF`/`SAVERTF`, `EXPORTHTML`/`SAVEHTML`, `EXPORTMD`/`SAVEMD`, `EXPORTGUIDE`/`SAVEGUIDE`, `EXPORTCSV`, `IMPORT`, `IMPORTTEXT`, `IMPORTGFX`, `IMPORTTABLE`, `PASTEPLAIN`, `CLIPUNIT`, `CLIPCOPYTEXT`, `CLIPGETTEXT`, `CLIPIMPORT`, `CLIPEXPORT`, `CLIPCLEAR`, `DPI`, `VIEW`, `TOOLBAR`, `LIVESPELL`, `CHECKINLINE`, `CLEARSPELL`, `AMacro_1`–`AMacro_5`, and `--arexx`).
+  - Built-in Speller dialog (`F7`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `WBFONT`, `EXPORTPDF`, `EXPORTDOCX`, `EXPORTODT`, `EXPORTRTF`, `EXPORTHTML`, `EXPORTMD`, `EXPORTGUIDE`, `EXPORTCSV`, `IMPORT`, `IMPORTTEXT`, `IMPORTGFX`, `IMPORTTABLE`, `COPYAPPEND`, `CUTAPPEND`, `COPYAS`, `PASTEPLAIN`, `PASTESTYLE`, `PASTETABLE`, `PASTESMART`, `CLIPUNIT`, `COPYUNIT`, `PASTEUNIT`, `CLIPINFO`, `CLIPHIST`, `CLIPPASTEHIST`, `CLIPPIN`, `CLIPDELHIST`, `CLIPCLEARHIST`, `CLIPMANAGER`, `CLIPCOPYTEXT`, `CLIPGETTEXT`, `CLIPIMPORT`, `CLIPEXPORT`, `CLIPCLEAR`, `DPI`, `VIEW`, `TOOLBAR`, `LIVESPELL`, `CHECKINLINE`, `CLEARSPELL`, `AMacro_1`–`AMacro_5`, and `--arexx`).
 
 ## Building
 
 ```sh
-# Run host regression tests (13/13) + generate assets & Workbench icons
+# Run host regression tests (14/14) + generate assets & Workbench icons
 make host-test icon
 
 # Cross-compile Amiga 68060 executable + icons + support assets
@@ -70,6 +75,7 @@ AiWiter --check-inline doc.fw                 Run inline UK check & mark errors
 AiWiter --zoom <25..400|fit-width|fit-page> doc.fw
 AiWiter --dpi <36..288> doc.fw                Override screen DPI scaling
 AiWiter --clip-unit <0..9> doc.fw             Select initial IFF clipboard unit
+AiWiter --clip-manager doc.fw                 Open Clipboard Manager & History
 AiWiter --font path/to.ttf doc.fw             Load TTF/OTF/IF/WB .font (up to 8x)
 AiWiter --wb-font name[:size] doc.fw          Load Intuition/WB font (up to 8x)
 AiWiter --list-fonts                          List loaded bitmap, WB & outline fonts

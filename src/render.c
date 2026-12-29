@@ -526,6 +526,7 @@ void fw_app_init(FwApp *app)
 
 void fw_app_free(FwApp *app)
 {
+    fw_clip_hist_free(app);
     fw_doc_free(&app->doc);
     fw_layout_free(&app->layout);
     fw_spell_free(&app->dict);
@@ -1341,6 +1342,16 @@ static void render_status_bar(FwApp *app, int y)
     }
 
     {
+        char cbuf[8];
+        int cact = (app->clip_hist_count > 0 || fw_plat_clip_inspect((int)(app->prefs.clip_unit % 10), NULL, NULL));
+        snprintf(cbuf, sizeof(cbuf), "C:%d", (int)(app->prefs.clip_unit % 10));
+        draw_bevel(app, x, y + 3, 30, 16, cact, cact ? COL_BLUE : COL_CHROME);
+        draw_text_ui(app, x + 5, y + 7, cbuf, cact ? COL_WHITE : COL_BLACK, 3);
+        add_hit(app, x, y + 3, 30, 16, 1, FW_CMD_CLIP_MANAGER);
+        x += 33;
+    }
+
+    {
         const char *slbl = app->prefs.live_spell ? "UK:Live" :
                            (app->spell_marks_active ? "UK:Chk" : "UK:Man");
         uint32_t sbg = app->prefs.live_spell ? COL_BLUE :
@@ -1361,7 +1372,10 @@ static void render_status_bar(FwApp *app, int y)
 
 static void render_dialog(FwApp *app)
 {
-    int dw = 420, dh = (app->dlg_item_count > 8) ? (82 + app->dlg_item_count * 22) : 260, dx, dy, i;
+    int dw = (app->dlg_id == FW_DLG_CLIPBOARD) ? 480 : 420;
+    int dh = (app->dlg_id == FW_DLG_CLIPBOARD) ? 330 :
+             ((app->dlg_item_count > 8) ? (82 + app->dlg_item_count * 22) : 260);
+    int dx, dy, i;
     const char *title = "AiWiter";
     if (app->dlg_id == FW_DLG_NONE) return;
     if (dw > app->win_w - 40) dw = app->win_w - 40;
@@ -1382,9 +1396,13 @@ static void render_dialog(FwApp *app)
         case FW_DLG_FILE_IMPORT_ANY:   title = "Import File (DataTypes / Any)"; break;
         case FW_DLG_FILE_IMPORT_TEXT:  title = "Import Text / Document"; break;
         case FW_DLG_FILE_IMPORT_TABLE: title = "Import Table / Spreadsheet"; break;
+        case FW_DLG_FILE_CLIP_IMPORT:  title = "Load Clipboard File"; break;
+        case FW_DLG_FILE_CLIP_EXPORT:  title = "Save Clipboard File"; break;
         case FW_DLG_FILE_ILBM:         title = "Insert Graphic (ILBM/PNG/BMP/GIF/DT)"; break;
         case FW_DLG_FILE_MERGE:        title = "Print Merge (CSV Data)"; break;
         case FW_DLG_FILE_AREXX:        title = "Run ARexx Script"; break;
+        case FW_DLG_CLIPBOARD:         title = "Clipboard Manager & History"; break;
+        case FW_DLG_PASTE_SPECIAL:     title = "Paste Special"; break;
         case FW_DLG_PAGE_SETUP:        title = "Page Setup"; break;
         case FW_DLG_TYPE_SPECS:        title = "Type Specs"; break;
         case FW_DLG_PARAGRAPH:         title = "Paragraph & Tabs"; break;
@@ -1421,6 +1439,7 @@ static void render_dialog(FwApp *app)
         app->dlg_id == FW_DLG_FILE_SAVE_MD || app->dlg_id == FW_DLG_FILE_SAVE_GUIDE ||
         app->dlg_id == FW_DLG_FILE_EXPORT_PDF || app->dlg_id == FW_DLG_FILE_IMPORT_ANY ||
         app->dlg_id == FW_DLG_FILE_IMPORT_TEXT || app->dlg_id == FW_DLG_FILE_IMPORT_TABLE ||
+        app->dlg_id == FW_DLG_FILE_CLIP_IMPORT || app->dlg_id == FW_DLG_FILE_CLIP_EXPORT ||
         app->dlg_id == FW_DLG_FILE_ILBM || app->dlg_id == FW_DLG_FILE_MERGE ||
         app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_FONT) {
         draw_text_ui(app, dx + 12, dy + 30, "Dir:", COL_BLACK, 4);
@@ -1453,6 +1472,105 @@ static void render_dialog(FwApp *app)
         draw_bevel(app, dx + dw - 90, dy + dh - 32, 78, 22, 0, COL_CHROME);
         draw_text_ui(app, dx + dw - 72, dy + dh - 25, "Cancel", COL_BLACK, 6);
         add_hit(app, dx + dw - 90, dy + dh - 32, 78, 22, 4, 99);
+    } else if (app->dlg_id == FW_DLG_CLIPBOARD) {
+        char info[96] = "";
+        int cur_u = (int)(app->prefs.clip_unit % 10);
+        int vis_rows = 8;
+        int bx, bw, btn_y1, btn_y2;
+
+        /* Row 1: Unit selector buttons 0..9 */
+        draw_text_ui(app, dx + 12, dy + 32, "Unit:", COL_BLACK, 5);
+        for (i = 0; i < 10; i++) {
+            int ux = dx + 52 + i * 32;
+            int act = (i == cur_u);
+            int has = fw_plat_clip_inspect(i, NULL, NULL);
+            char ul[4];
+            snprintf(ul, sizeof(ul), "%d", i);
+            draw_bevel(app, ux, dy + 28, 28, 18, act, act ? COL_BLUE : (has ? COL_RULER_BG : COL_CHROME));
+            draw_text_ui(app, ux + 11, dy + 33, ul, act ? COL_WHITE : (has ? COL_BLUE : COL_BLACK), 1);
+            add_hit(app, ux, dy + 28, 28, 18, 4, 200 + i);
+        }
+
+        /* Row 2: Active unit summary */
+        fw_clip_unit_summary(cur_u, info, sizeof(info));
+        draw_bevel(app, dx + 12, dy + 51, dw - 24, 18, 1, COL_WHITE);
+        draw_text_ui(app, dx + 17, dy + 56, info, COL_BLACK, (dw - 36) / 7);
+
+        /* History list (8 visible rows x 20 px) */
+        draw_bevel(app, dx + 12, dy + 74, dw - 46, 168, 1, COL_WHITE);
+        if (app->clip_hist_count == 0) {
+            draw_text_ui(app, dx + 24, dy + 148, "(Clipboard history is empty)", COL_SHADOW, 32);
+        } else {
+            for (i = 0; i < vis_rows && (app->clip_hist_scroll + i) < app->clip_hist_count; i++) {
+                int idx = app->clip_hist_scroll + i;
+                const FwClipHistItem *it = &app->clip_hist[idx];
+                int ry = dy + 78 + i * 20;
+                int sel = (idx == app->dlg_sel_idx);
+                char line[96];
+                snprintf(line, sizeof(line), "%s[%-4s] U%d %5uB %.28s",
+                         it->pinned ? "P " : "  ",
+                         fw_clip_kind_tag(it->kind),
+                         (int)it->unit,
+                         (unsigned)it->iff_len,
+                         it->preview);
+                if (sel) fill_rect(app, dx + 14, ry - 1, dw - 50, 18, COL_BLUE);
+                draw_text_ui(app, dx + 18, ry + 4, line,
+                             sel ? COL_WHITE : (it->pinned ? COL_BLUE : COL_BLACK), (dw - 60) / 7);
+                add_hit(app, dx + 14, ry - 1, dw - 50, 18, 4, 100 + idx);
+            }
+        }
+        draw_bevel(app, dx + dw - 32, dy + 74, 20, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 26, dy + 81, "^", COL_BLACK, 1);
+        add_hit(app, dx + dw - 32, dy + 74, 20, 22, 4, 3);
+        draw_bevel(app, dx + dw - 32, dy + 220, 20, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 26, dy + 227, "v", COL_BLACK, 1);
+        add_hit(app, dx + dw - 32, dy + 220, 20, 22, 4, 4);
+
+        /* Action button rows */
+        btn_y1 = dy + dh - 62;
+        btn_y2 = dy + dh - 34;
+        bw = (dw - 24 - 16) / 5;
+        bx = dx + 12;
+        draw_bevel(app, bx, btn_y1, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 22, btn_y1 + 7, "Paste", COL_BLACK, 5);
+        add_hit(app, bx, btn_y1, bw, 22, 4, 1);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y1, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 22, btn_y1 + 7, "Plain", COL_BLACK, 5);
+        add_hit(app, bx, btn_y1, bw, 22, 4, 5);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y1, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 12, btn_y1 + 7, "As Table", COL_BLACK, 8);
+        add_hit(app, bx, btn_y1, bw, 22, 4, 6);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y1, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 22, btn_y1 + 7, "Style", COL_BLACK, 5);
+        add_hit(app, bx, btn_y1, bw, 22, 4, 7);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y1, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 8, btn_y1 + 7, "Pin/Unpin", COL_BLACK, 9);
+        add_hit(app, bx, btn_y1, bw, 22, 4, 8);
+
+        bx = dx + 12;
+        draw_bevel(app, bx, btn_y2, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 16, btn_y2 + 7, "Load...", COL_BLACK, 7);
+        add_hit(app, bx, btn_y2, bw, 22, 4, 9);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y2, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 16, btn_y2 + 7, "Save...", COL_BLACK, 7);
+        add_hit(app, bx, btn_y2, bw, 22, 4, 10);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y2, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 18, btn_y2 + 7, "Delete", COL_BLACK, 6);
+        add_hit(app, bx, btn_y2, bw, 22, 4, 11);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y2, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 22, btn_y2 + 7, "Clear", COL_BLACK, 5);
+        add_hit(app, bx, btn_y2, bw, 22, 4, 12);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y2, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 22, btn_y2 + 7, "Close", COL_BLACK, 5);
+        add_hit(app, bx, btn_y2, bw, 22, 4, 99);
     } else if (app->dlg_id == FW_DLG_FONT_PICKER) {
         int fc = fw_fonts_count();
         draw_text_ui(app, dx + 14, dy + 30, "Outline, Workbench (.font) & Bitmap Fonts:", COL_BLACK, 46);

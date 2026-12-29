@@ -69,8 +69,11 @@ UK English Inline Spell Checker (Dictionaries/English_UK.dict, 72,804 words):
   * Graphics / DataTypes  : IFF ILBM/PBM, PNG, BMP, GIF, PNM, TGA +
                             datatypes.library (GID_PICTURE / GID_TEXT)
   * Tables / Spreadsheets : XLSX, ODS, SYLK (.slk), DIF (.dif), CSV, TSV
-  * Full IFF Clipboard    : iffparse.library units 0-9 (FTXT+AWRT, ILBM,
-                            DTST_CLIPBOARD, Paste Plain Text)
+  * Enhanced Clipboard    : iffparse.library units 0-9 (CAT/LIST unwrap),
+                            FTXT+AWRT+AWPF (tables), AWGR vectors, ILBM/PBM,
+                            DTST_CLIPBOARD, 16-slot pinned history, Manager (Y),
+                            Paste Special (H: Plain/Style/Table/Smart),
+                            Append Copy/Cut, Copy As (Plain/HTML/MD/RTF)
   * Fonts                 : TrueType (.ttf/.ttc), OpenType CFF (.otf),
                             Intellifont (.otag/.type + bullet.library v39+),
                             Intuition / Workbench (.font + diskfont.library
@@ -88,10 +91,14 @@ Supported commands:
   EXPORTRTF/SAVERTF, EXPORTHTML/SAVEHTML, EXPORTMD/SAVEMD,
   EXPORTGUIDE/SAVEGUIDE, EXPORTCSV, EXPORTASCII, EXPORTPS,
   IMPORT, IMPORTTEXT, IMPORTGFX, IMPORTTABLE, PRINT, TYPE, NEWLINE, DELETE,
-  CUT, COPY, PASTE, PASTEPLAIN, CLIPUNIT [0..9], CLIPCOPYTEXT, CLIPGETTEXT,
-  CLIPIMPORT, CLIPEXPORT, CLIPCLEAR, SELECTALL, OPENFONT, WBFONT <name> [sz],
-  FONT, FONTSIZE, STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT,
-  GOTOPAGE, VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y],
+  CUT, COPY, PASTE, PASTEPLAIN, PASTESTYLE, PASTETABLE, PASTESMART,
+  COPYAPPEND, CUTAPPEND, COPYAS <PLAIN|HTML|MD|RTF>, CLIPUNIT [0..9],
+  COPYUNIT <0..9>, PASTEUNIT <0..9> [PLAIN], CLIPINFO [u], CLIPHIST,
+  CLIPPASTEHIST <i> [PLAIN], CLIPPIN <i>, CLIPDELHIST <i>, CLIPCLEARHIST [ALL],
+  CLIPMANAGER, CLIPCOPYTEXT, CLIPGETTEXT, CLIPIMPORT, CLIPEXPORT, CLIPCLEAR,
+  SELECTALL, OPENFONT, WBFONT <name> [sz], FONT, FONTSIZE, STYLE, ALIGN,
+  SPACING, APPLYSTYLE, FIND, REPLACE, SORT, GOTOPAGE,
+  VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y],
   TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>,
   TOOLBAR TAB <ACTION|FORMAT|DRAW>,
   LIVESPELL <ON|OFF|TOGGLE>, CHECKINLINE, CLEARSPELL,
@@ -101,10 +108,10 @@ Supported commands:
 @node "Keys" "Cursor & Keyboard Shortcuts"
 Right-Amiga shortcuts:
   N=New  O=Open  E=Import  T=Import Table  S=Save  W=Save As  P=Print  Q=Quit
-  Z=Undo X=Cut   C=Copy    V=Paste  A=Sel All  B=Bold  I=Italic  U=Under
-  F=Find R=Replace L=PageBreak G=GoToPage J=Front K=Back
-  0=Copy Ruler  1=Paste Ruler  3=Date  5=Time  7=Page#
-  ==Open Font   -=WB Font      [=Speller      ]=Thesaurus
+  Z=Undo X=Cut   C=Copy    V=Paste  H=Paste Special  Y=Clipboard Manager
+  A=Sel All  B=Bold  I=Italic  U=Under  F=Find  R=Replace  L=PageBreak
+  G=GoToPage J=Front K=Back  0=Copy Ruler  1=Paste Ruler
+  3=Date  5=Time  7=Page#  ==Open Font  -=WB Font  [=Speller  ]=Thesaurus
 
 Cursor movement:
   Arrows, Ctrl+Left/Right (word), Alt+Left/Right (sentence),
@@ -116,7 +123,8 @@ Cursor movement:
   -WB | -CL | -CN | --rtg | --aga | --width N | --height N | --no-toolbar
   --hide-action-bar | --hide-format-bar | --hide-draw-bar
   --tabbed-toolbars | --toolbar-tab <action|format|draw>
-  --live-spell | --manual-spell | --check-inline | --clip-unit <0..9>
+  --live-spell | --manual-spell | --check-inline
+  --clip-unit <0..9> | --clip-manager
   --zoom <25..400|fit-width|fit-page> | --dpi <36..288>
   --font path | --wb-font name[:sz] | --list-fonts | --dump out.ppm
   --import file | --import-gfx image | --import-table sheet

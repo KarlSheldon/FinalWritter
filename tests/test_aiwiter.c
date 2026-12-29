@@ -1146,6 +1146,194 @@ static void test_datatypes_graphics_and_tables(void)
     printf("PASS: DataTypes graphics (PNG/BMP/GIF/PPM/TGA/ILBM) & tables (CSV/TSV/SYLK/DIF/XLSX/ODS) + ARexx\n");
 }
 
+static void test_enhanced_clipboard(void)
+{
+    FwApp app;
+    FwTextAttr a;
+    FwGraphic g;
+    char fid[8] = "", buf[512] = "", rep[160] = "";
+    size_t sz = 0;
+    int i, found_pin = 0;
+
+    fw_app_init(&app);
+    fw_clip_clear(&app);
+
+    /* 1. Rich multi-row table Copy/Paste (FORM FTXT + AWRT + AWPF) */
+    {
+        FwParagraph *p;
+        static const char *const tr[2] = { "Name\tScore", "Alice\t98" };
+        static const uint8_t tf[2] = { FW_TBL_ROW | FW_TBL_HEADER, FW_TBL_ROW | FW_TBL_LAST };
+        for (i = 0; i < 2; i++) {
+            p = &app.doc.secs[FW_SEC_BODY].paras[app.doc.cur_para];
+            p->fmt.table_flags = tf[i];
+            p->fmt.tab_count = 2;
+            p->fmt.tabs[0].pos_dp = 1400; p->fmt.tabs[0].align = FW_TAB_LEFT;
+            p->fmt.tabs[1].pos_dp = 2800; p->fmt.tabs[1].align = FW_TAB_RIGHT;
+            fw_default_attr(&a);
+            if (i == 0) a.style_flags = FW_STYLE_BOLD;
+            fw_doc_apply_attr_to_sel(&app.doc, &a, FW_AMASK_ALL);
+            fw_doc_insert_text(&app.doc, tr[i]);
+            if (i == 0) fw_doc_split_para(&app.doc);
+        }
+        fw_doc_select_all(&app.doc);
+        assert(fw_clip_copy(&app));
+        assert(fw_plat_clip_inspect(0, fid, &sz) && strcmp(fid, "FTXT") == 0 && sz > 40);
+        assert(app.clip_hist_count == 1 && app.clip_hist[0].kind == FW_CLIP_KIND_TABLE);
+
+        fw_doc_clear(&app.doc);
+        assert(fw_clip_paste(&app, 0));
+        assert(doc_count_table_rows(&app.doc) == 2);
+        assert(app.doc.secs[FW_SEC_BODY].paras[0].fmt.tabs[1].align == FW_TAB_RIGHT);
+        assert(app.doc.attrs.items[app.doc.secs[FW_SEC_BODY].paras[0].attr_ids[0]].style_flags & FW_STYLE_BOLD);
+    }
+
+    /* 2. Vector graphic (FORM AWGR) Copy / Cut / Paste */
+    fw_doc_clear(&app.doc);
+    memset(&g, 0, sizeof(g));
+    g.type = FW_GFX_BOX; g.page_idx = 0; g.filled = 1;
+    g.line_width = 2; g.stroke_color = FW_COL_BLUE; g.fill_color = FW_COL_GREY;
+    g.x = 720; g.y = 720; g.w = 1000; g.h = 600;
+    fw_doc_add_graphic(&app.doc, &g);
+    app.doc.selected_gfx = 0;
+    assert(fw_clip_copy(&app));
+    assert(fw_plat_clip_inspect(0, fid, &sz) && strcmp(fid, "AWGR") == 0);
+    assert(app.clip_hist[0].kind == FW_CLIP_KIND_VECTOR);
+    assert(fw_clip_cut(&app) && app.doc.gfx_count == 0);
+    assert(fw_clip_paste(&app, 0) && app.doc.gfx_count == 1);
+    assert(app.doc.gfx[0].type == FW_GFX_BOX && app.doc.gfx[0].filled == 1);
+
+    /* 3. 16-slot Clipboard History, dedup, pinning & eviction */
+    assert(fw_clip_set_text(&app, "PinnedItem"));
+    assert(fw_clip_hist_toggle_pin(&app, 0));
+    assert(app.clip_hist[0].pinned == 1);
+    for (i = 0; i < 20; i++) {
+        char item[32];
+        snprintf(item, sizeof(item), "HistItem_%02d", i);
+        assert(fw_clip_set_text(&app, item));
+    }
+    assert(app.clip_hist_count == FW_CLIP_HIST_MAX);
+    /* Duplicate moves to top without growing count */
+    assert(fw_clip_set_text(&app, "HistItem_15"));
+    assert(app.clip_hist_count == FW_CLIP_HIST_MAX);
+    assert(strcmp(app.clip_hist[0].preview, "HistItem_15") == 0);
+    /* Pinned item survived eviction and survives clear unpinned */
+    for (i = 0; i < app.clip_hist_count; i++) {
+        if (app.clip_hist[i].pinned && strcmp(app.clip_hist[i].preview, "PinnedItem") == 0) found_pin = 1;
+    }
+    assert(found_pin);
+    fw_clip_hist_clear(&app, 1);
+    assert(app.clip_hist_count == 1 && strcmp(app.clip_hist[0].preview, "PinnedItem") == 0);
+    fw_doc_clear(&app.doc);
+    assert(fw_clip_hist_paste(&app, 0, 0));
+    assert(doc_contains_text(&app.doc, "PinnedItem"));
+
+    /* 4. Append Copy & Append Cut */
+    fw_doc_clear(&app.doc);
+    fw_doc_insert_text(&app.doc, "LineAlpha");
+    fw_doc_select_all(&app.doc);
+    assert(fw_clip_copy(&app));
+    fw_doc_clear(&app.doc);
+    fw_doc_insert_text(&app.doc, "LineBeta");
+    fw_doc_select_all(&app.doc);
+    assert(fw_arexx_exec(&app, "COPYAPPEND", rep, sizeof(rep)) == 0);
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)));
+    assert(strstr(buf, "LineAlpha") && strstr(buf, "LineBeta"));
+    fw_doc_clear(&app.doc);
+    fw_doc_insert_text(&app.doc, "LineGamma");
+    fw_doc_select_all(&app.doc);
+    assert(fw_arexx_exec(&app, "CUTAPPEND", rep, sizeof(rep)) == 0);
+    assert(app.doc.secs[FW_SEC_BODY].paras[0].len == 0);
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)));
+    assert(strstr(buf, "LineGamma"));
+
+    /* 5. Copy As (Plain / HTML / Markdown / RTF) */
+    fw_doc_clear(&app.doc);
+    fw_default_attr(&a);
+    a.style_flags = FW_STYLE_BOLD; a.size_pt = 14; a.color_idx = FW_COL_RED;
+    fw_doc_apply_attr_to_sel(&app.doc, &a, FW_AMASK_ALL);
+    fw_doc_insert_text(&app.doc, "StyleSample");
+    fw_doc_select_all(&app.doc);
+    assert(fw_arexx_exec(&app, "COPYAS HTML", rep, sizeof(rep)) == 0);
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)) && strstr(buf, "<b>StyleSample</b>"));
+    assert(fw_arexx_exec(&app, "COPYAS MD", rep, sizeof(rep)) == 0);
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)) && strstr(buf, "**StyleSample**"));
+    assert(fw_arexx_exec(&app, "COPYAS RTF", rep, sizeof(rep)) == 0);
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)) && strstr(buf, "\\b StyleSample"));
+    assert(fw_arexx_exec(&app, "COPYAS PLAIN", rep, sizeof(rep)) == 0);
+    assert(fw_clip_get_text(&app, buf, sizeof(buf)) && strcmp(buf, "StyleSample") == 0);
+
+    /* 6. Paste Style (Format Painter) */
+    fw_doc_clear(&app.doc);
+    fw_default_attr(&a);
+    a.style_flags = FW_STYLE_ITALIC | FW_STYLE_UNDERLINE; a.color_idx = FW_COL_GREEN;
+    fw_doc_apply_attr_to_sel(&app.doc, &a, FW_AMASK_ALL);
+    fw_doc_insert_text(&app.doc, "SourceFmt");
+    fw_doc_select_all(&app.doc);
+    assert(fw_clip_copy(&app));
+    fw_doc_clear(&app.doc);
+    fw_default_attr(&a);
+    fw_doc_apply_attr_to_sel(&app.doc, &a, FW_AMASK_ALL);
+    fw_doc_insert_text(&app.doc, "TargetTxt");
+    fw_doc_select_all(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTESTYLE", rep, sizeof(rep)) == 0);
+    {
+        const FwTextAttr *ta = &app.doc.attrs.items[app.doc.secs[FW_SEC_BODY].paras[0].attr_ids[0]];
+        assert((ta->style_flags & FW_STYLE_ITALIC) && (ta->style_flags & FW_STYLE_UNDERLINE));
+        assert(ta->color_idx == FW_COL_GREEN);
+    }
+
+    /* 7. Paste As Table (CSV, TSV, GFM pipe) */
+    assert(fw_clip_set_text(&app, "Product,Qty\nAmiga,4\nDrive,7\n"));
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTETABLE", rep, sizeof(rep)) == 0);
+    assert(doc_count_table_rows(&app.doc) == 3 && doc_contains_text(&app.doc, "Amiga"));
+
+    assert(fw_clip_set_text(&app, "| ColA | ColB |\n| --- | --- |\n| X | 10 |\n| Y | 20 |\n"));
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTETABLE", rep, sizeof(rep)) == 0);
+    assert(doc_count_table_rows(&app.doc) == 3 && doc_contains_text(&app.doc, "ColB"));
+
+    /* 8. Paste Smart (RTF, HTML table, Markdown, UTF-8 -> Latin-1) */
+    assert(fw_clip_set_text(&app, "{\\rtf1\\ansi {\\b SmartRTF}}"));
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTESMART", rep, sizeof(rep)) == 0);
+    assert(doc_contains_text(&app.doc, "SmartRTF"));
+
+    assert(fw_clip_set_text(&app, "<table><tr><th>K</th><th>V</th></tr><tr><td>CPU</td><td>68060</td></tr></table>"));
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTESMART", rep, sizeof(rep)) == 0);
+    assert(doc_contains_text(&app.doc, "68060") && doc_count_table_rows(&app.doc) == 2);
+
+    assert(fw_clip_set_text(&app, "# SmartMD\n\nHello **World**"));
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTESMART", rep, sizeof(rep)) == 0);
+    assert(doc_contains_text(&app.doc, "SmartMD"));
+
+    assert(fw_clip_set_text(&app, "Smart \xE2\x80\x9Cquote\xE2\x80\x9D \xE2\x80\x94 dash"));
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTESMART", rep, sizeof(rep)) == 0);
+    assert(doc_contains_text(&app.doc, "quote") && doc_contains_text(&app.doc, "dash"));
+
+    /* 9. Quick Units, CLIPINFO, CLIPHIST, Manager UI render & C:N badge */
+    fw_doc_clear(&app.doc);
+    fw_doc_insert_text(&app.doc, "UnitFiveData");
+    fw_doc_select_all(&app.doc);
+    assert(fw_arexx_exec(&app, "COPYUNIT 5", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "CLIPINFO 5", rep, sizeof(rep)) == 0 && strstr(rep, "FTXT") != NULL);
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_exec(&app, "PASTEUNIT 5", rep, sizeof(rep)) == 0 && doc_contains_text(&app.doc, "UnitFiveData"));
+    assert(fw_arexx_exec(&app, "CLIPHIST", rep, sizeof(rep)) == 0 && strstr(rep, "HIST ") != NULL);
+
+    app.win_w = 800; app.win_h = 600;
+    assert(fw_arexx_exec(&app, "CLIPMANAGER", rep, sizeof(rep)) == 0);
+    assert(app.dlg_id == FW_DLG_CLIPBOARD);
+    fw_render(&app);
+    assert(app.hit_count > 10);
+
+    fw_app_free(&app);
+    printf("PASS: Enhanced clipboard (AWPF tables, AWGR vectors, 16-slot pinned history, Append, CopyAs, Paste Special/Smart, Manager UI)\n");
+}
+
 int main(void)
 {
     test_doc_editing_and_undo();
@@ -1161,6 +1349,7 @@ int main(void)
     test_wide_format_load_save();
     test_full_clipboard();
     test_datatypes_graphics_and_tables();
+    test_enhanced_clipboard();
     printf("ALL AIWITER HOST TESTS PASSED!\n");
     return 0;
 }
