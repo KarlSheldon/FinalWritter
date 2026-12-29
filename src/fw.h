@@ -174,6 +174,13 @@ enum {
     FW_FIT_PAGE  = 2
 };
 
+/* Tabbed toolbar pages */
+enum {
+    FW_TBTAB_ACTION = 0,
+    FW_TBTAB_FORMAT = 1,
+    FW_TBTAB_DRAW   = 2
+};
+
 /* Unified Command IDs (1:1 with menus, toolbar.library tiles, keys & ARexx) */
 enum {
     FW_CMD_NONE = 0,
@@ -245,6 +252,10 @@ enum {
     FW_CMD_TOGGLE_TB_DRAW,
     FW_CMD_TB_SHOW_ALL,
     FW_CMD_TB_HIDE_ALL,
+    FW_CMD_TOGGLE_TB_TABBED,
+    FW_CMD_TB_TAB_ACTION,
+    FW_CMD_TB_TAB_FORMAT,
+    FW_CMD_TB_TAB_DRAW,
 
     /* Text menu (400..449) */
     FW_CMD_FONT_SERIF = 401,
@@ -463,6 +474,7 @@ typedef struct FwPrefs {
     uint8_t show_tb_action;
     uint8_t show_tb_format;
     uint8_t show_tb_draw;
+    uint8_t tabbed_toolbars;
     uint8_t make_backup;
     uint8_t no_icon;
     uint8_t auto_suggest;
@@ -589,6 +601,8 @@ typedef struct FwOptions {
     int  hide_tb_action;
     int  hide_tb_format;
     int  hide_tb_draw;
+    int  init_tabbed_tb;
+    int  init_tb_tab;
     int  batch_stats;
     int  batch_spell;
     int  batch_help;
@@ -631,6 +645,7 @@ typedef struct FwApp {
     FwOptions   opts;
 
     int         native_toolbar_active; /* 1 when toolbar.library v47 is active */
+    int         active_tb_tab;         /* FW_TBTAB_ACTION/FORMAT/DRAW */
     int         running;
     int         dirty_render;
     int         zoom_pct;   /* 25..400 */

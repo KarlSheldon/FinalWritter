@@ -300,6 +300,25 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         int parsed = sscanf(arg, "%31s %31s", which, mode);
         int set_val = -1; /* -1=toggle, 0=off, 1=on */
         if (parsed < 2) return 20;
+        if (fw_strcasecmp(which, "TABBED") == 0) {
+            if (fw_strcasecmp(mode, "ON") == 0 || fw_strcasecmp(mode, "SHOW") == 0 || strcmp(mode, "1") == 0)
+                app->prefs.tabbed_toolbars = 1;
+            else if (fw_strcasecmp(mode, "OFF") == 0 || fw_strcasecmp(mode, "HIDE") == 0 || strcmp(mode, "0") == 0)
+                app->prefs.tabbed_toolbars = 0;
+            else if (fw_strcasecmp(mode, "TOGGLE") == 0)
+                app->prefs.tabbed_toolbars = !app->prefs.tabbed_toolbars;
+            else return 20;
+            app->dirty_render = 1;
+            fw_ui_sync_chrome(app);
+            return 0;
+        }
+        if (fw_strcasecmp(which, "TAB") == 0) {
+            if (fw_strcasecmp(mode, "ACTION") == 0) fw_exec_command(app, FW_CMD_TB_TAB_ACTION);
+            else if (fw_strcasecmp(mode, "FORMAT") == 0) fw_exec_command(app, FW_CMD_TB_TAB_FORMAT);
+            else if (fw_strcasecmp(mode, "DRAW") == 0 || fw_strcasecmp(mode, "DRAWING") == 0) fw_exec_command(app, FW_CMD_TB_TAB_DRAW);
+            else return 20;
+            return 0;
+        }
         if (fw_strcasecmp(mode, "ON") == 0 || fw_strcasecmp(mode, "SHOW") == 0 || strcmp(mode, "1") == 0) set_val = 1;
         else if (fw_strcasecmp(mode, "OFF") == 0 || fw_strcasecmp(mode, "HIDE") == 0 || strcmp(mode, "0") == 0) set_val = 0;
         else if (fw_strcasecmp(mode, "TOGGLE") == 0) set_val = -1;

@@ -490,18 +490,57 @@ static void test_top_toolbars_and_toggles(void)
     assert(fw_arexx_exec(&app, "TOOLBAR ALL ON", rep, sizeof(rep)) == 0);
     assert(app.prefs.show_tb_action && app.prefs.show_tb_format && app.prefs.show_tb_draw);
 
-    /* Prefs persistence round-trip for SHOW_TB_* */
+    /* Tabbed Toolbars mode (1 row per tab) */
+    fw_exec_command(&app, FW_CMD_TOGGLE_TB_TABBED);
+    assert(app.prefs.tabbed_toolbars == 1);
+    app.active_tb_tab = FW_TBTAB_ACTION;
+    fw_render(&app);
+    assert(app.canvas_y == 20 + 28 + 20); /* 68 */
+
+    fw_exec_command(&app, FW_CMD_TB_TAB_FORMAT);
+    assert(app.active_tb_tab == FW_TBTAB_FORMAT);
+    fw_render(&app);
+    assert(app.canvas_y == 20 + 26 + 20); /* 66 */
+
+    fw_exec_command(&app, FW_CMD_TB_TAB_DRAW);
+    assert(app.active_tb_tab == FW_TBTAB_DRAW);
+    fw_render(&app);
+    assert(app.canvas_y == 20 + 28 + 20); /* 68 */
+
+    /* Hiding active tab falls back cleanly to first visible tab */
+    fw_exec_command(&app, FW_CMD_TB_TAB_ACTION);
+    fw_exec_command(&app, FW_CMD_TOGGLE_TB_ACTION);
+    assert(app.prefs.show_tb_action == 0);
+    fw_render(&app);
+    assert(app.canvas_y == 20 + 26 + 20); /* Format tab fallback = 66 */
+
+    /* Hiding all 3 in tabbed mode hides the tab bar too */
+    fw_exec_command(&app, FW_CMD_TB_HIDE_ALL);
+    fw_render(&app);
+    assert(app.canvas_y == 20);
+
+    /* ARexx TOOLBAR TABBED & TAB commands */
+    assert(fw_arexx_exec(&app, "TOOLBAR ALL ON", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "TOOLBAR TABBED ON", rep, sizeof(rep)) == 0);
+    assert(app.prefs.tabbed_toolbars == 1);
+    assert(fw_arexx_exec(&app, "TOOLBAR TAB DRAW", rep, sizeof(rep)) == 0);
+    assert(app.active_tb_tab == FW_TBTAB_DRAW);
+    assert(fw_arexx_exec(&app, "TOOLBAR TABBED OFF", rep, sizeof(rep)) == 0);
+    assert(app.prefs.tabbed_toolbars == 0);
+
+    /* Prefs persistence round-trip for SHOW_TB_* & TABBED_TOOLBARS */
     memset(&p1, 0, sizeof(p1));
-    p1.show_tb_action = 1;
-    p1.show_tb_format = 0;
-    p1.show_tb_draw   = 1;
+    p1.show_tb_action  = 1;
+    p1.show_tb_format  = 0;
+    p1.show_tb_draw    = 1;
+    p1.tabbed_toolbars = 1;
     assert(fw_save_prefs(&p1, "/tmp/aiwiter_test_tb.prefs"));
     memset(&p2, 0, sizeof(p2));
     assert(fw_load_prefs(&p2, "/tmp/aiwiter_test_tb.prefs"));
-    assert(p2.show_tb_action == 1 && p2.show_tb_format == 0 && p2.show_tb_draw == 1);
+    assert(p2.show_tb_action == 1 && p2.show_tb_format == 0 && p2.show_tb_draw == 1 && p2.tabbed_toolbars == 1);
 
     fw_app_free(&app);
-    printf("PASS: 3 stacked top toolbars (zero side toolbar), separate hide/show, prefs, ARexx\n");
+    printf("PASS: 3 stacked top toolbars, tabbed mode (1 row/tab), hide/show, prefs, ARexx\n");
 }
 
 int main(void)

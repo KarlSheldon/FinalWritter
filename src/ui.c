@@ -194,7 +194,8 @@ static void populate_opt_dlg(FwApp *app)
         snprintf(app->dlg_items[5], 48, "ASCII Export Wrap: %d cols", (int)p->ascii_wrap_cols);
         snprintf(app->dlg_items[6], 48, "Screen DPI: %dx%d%s", (int)p->screen_dpi_x, (int)p->screen_dpi_y,
                  p->screen_dpi_x != p->screen_dpi_y ? " (AGA 2:1)" : (p->screen_dpi_x == 144 ? " (HiDPI)" : (p->screen_dpi_x == 96 ? " (RTG)" : " (Classic)")));
-        app->dlg_item_count = 7;
+        snprintf(app->dlg_items[7], 48, "Toolbar Layout: %s", p->tabbed_toolbars ? "Tabbed (1 row)" : "Stacked");
+        app->dlg_item_count = 8;
     } else if (app->dlg_id == FW_DLG_STYLES) {
         for (i = 0; i < app->doc.style_count && i < 8; i++) {
             snprintf(app->dlg_items[i], 48, "Apply: %s (%dpt)", app->doc.styles[i].name, (int)app->doc.styles[i].attr.size_pt);
@@ -489,6 +490,25 @@ int fw_exec_command(FwApp *app, int cmd_id)
             app->prefs.show_tb_format = 0;
             app->prefs.show_tb_draw   = 0;
             fw_ui_set_status(app, "All toolbars hidden");
+            break;
+        case FW_CMD_TOGGLE_TB_TABBED:
+            app->prefs.tabbed_toolbars = !app->prefs.tabbed_toolbars;
+            fw_ui_set_status(app, "Toolbars: %s", app->prefs.tabbed_toolbars ? "Tabbed (1 row/tab)" : "Stacked");
+            break;
+        case FW_CMD_TB_TAB_ACTION:
+            app->active_tb_tab = FW_TBTAB_ACTION;
+            app->prefs.show_tb_action = 1;
+            fw_ui_set_status(app, "Toolbar Tab: Action");
+            break;
+        case FW_CMD_TB_TAB_FORMAT:
+            app->active_tb_tab = FW_TBTAB_FORMAT;
+            app->prefs.show_tb_format = 1;
+            fw_ui_set_status(app, "Toolbar Tab: Format");
+            break;
+        case FW_CMD_TB_TAB_DRAW:
+            app->active_tb_tab = FW_TBTAB_DRAW;
+            app->prefs.show_tb_draw = 1;
+            fw_ui_set_status(app, "Toolbar Tab: Drawing");
             break;
 
         case FW_CMD_FONT_SERIF:   a.font_id = FW_FONT_SOFTSERIF; fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT); app->layout.dirty = 1; break;
@@ -803,6 +823,7 @@ static void handle_dlg_hit(FwApp *app, int param)
         else if (param == 104) app->prefs.auto_suggest = !app->prefs.auto_suggest;
         else if (param == 105) app->prefs.ascii_wrap_cols = (uint8_t)(app->prefs.ascii_wrap_cols == 72 ? 80 : (app->prefs.ascii_wrap_cols == 80 ? 0 : 72));
         else if (param == 106) fw_exec_command(app, FW_CMD_DPI_CYCLE);
+        else if (param == 107) fw_exec_command(app, FW_CMD_TOGGLE_TB_TABBED);
         if (app->dlg_id == FW_DLG_PREFS) populate_opt_dlg(app);
     } else if (app->dlg_id == FW_DLG_STYLES) {
         if (param >= 100 && param - 100 < app->doc.style_count) {

@@ -18,7 +18,10 @@ All three toolbars are stacked horizontally at the top of the window (leaving th
    - **Ruler Mode** cycle (`Rul`: None → Top → Top+Side)
 3. **Drawing Toolbar** (28 px): Text I-beam, Select Graphic, Line, Ortho-Line, Box, Oval, Crop | Insert ILBM, Bring Front, Send Back | Page Setup.
 
-Visibility preferences persist in `Prefs/AiWiter.prefs` (`SHOW_TB_ACTION`, `SHOW_TB_FORMAT`, `SHOW_TB_DRAW`).
+Visibility and layout preferences persist in `Prefs/AiWiter.prefs` (`SHOW_TB_ACTION`, `SHOW_TB_FORMAT`, `SHOW_TB_DRAW`, `TABBED_TOOLBARS`).
+
+### Tabbed Toolbars Mode (1 Row per Tab)
+Enable **Toolbars → Tabbed Toolbars** (or **Project → Preferences → Toolbar Layout**, `--tabbed-toolbars`, `TABBEDBARS=YES`, or `TOOLBAR TABBED ON`) to display a compact 20 px tab strip (`Action` | `Format` | `Drawing`) showing **one toolbar row at a time**, saving vertical workspace height. Click the **`Stack`** button on the right edge of the tab bar to return to stacked rows. Hiding the currently active tab falls back automatically to the next enabled tab; hiding all three hides the tab strip too.
 
 ### Rulers, Scaling & Status Bar
 - Click anywhere along the **Horizontal Ruler** to place a tab stop using the active alignment (`L`/`R`/`C`/`D`).
@@ -35,7 +38,7 @@ AiWiter natively renders anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenType C
 | **Project** | New, Open, Save (extension-aware), Save As, Save As DOCX…, Save As RTF…, Export PDF…, Export ASCII/FTXT/PS, Print, Print Merge, Page Setup, Preferences, About, Quit |
 | **Edit** | Undo, Cut, Copy, Paste, Clear, Select All, Insert Date/Time/Page #/Merge Field, Update Date/Time, Copy Ruler, Paste Ruler |
 | **Page** | Fit Page Width, Fit Whole Page, View 25%–400%, Insert/Remove Page Break, Go To Page, Body/Left Master/Right Master/Header/Footer, Cycle Rulers |
-| **Toolbars** | Action Toolbar, Format Toolbar, Drawing Toolbar (independent checkmarks), Show All Toolbars, Hide All Toolbars |
+| **Toolbars** | Tabbed Toolbars (1 row/tab), Action Toolbar, Format Toolbar, Drawing Toolbar (independent checkmarks), Show All Toolbars, Hide All Toolbars |
 | **Text** | Open Font…, Font Picker…, SoftSerif/SoftSans/Topaz/Courier, Normal/Bold/Italic/Underline/StrikeThru, Type Specs, Paragraph & Tabs |
 | **Graphics** | Insert ILBM, Settings, Bring To Front, Send To Back, Lock, Unlock, Delete Object |
 | **Extras** | Find, Replace, Speller, Thesaurus, Sort Ascending/Descending, Statistics, Help (`F1`) |
@@ -56,7 +59,7 @@ AiWiter natively renders anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenType C
 
 ## 4. ARexx Commands (RC: 0=OK, 5=Warn, 10=Fail, 20=Args, 100=Unknown)
 
-`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL> <ON|OFF|TOGGLE>`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
+`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
 
 ## 5. Cursor Key Functions
 

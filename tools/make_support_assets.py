@@ -912,7 +912,7 @@ def main():
     os.makedirs(prefs_dir, exist_ok=True)
     with open(os.path.join(prefs_dir, "AiWiter.prefs"), "w") as f:
         f.write("# AiWiter 1.0 Preferences\n")
-        f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nSHOW_TB_ACTION=1\nSHOW_TB_FORMAT=1\nSHOW_TB_DRAW=1\nMAKE_BACKUP=1\n")
+        f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nSHOW_TB_ACTION=1\nSHOW_TB_FORMAT=1\nSHOW_TB_DRAW=1\nTABBED_TOOLBARS=0\nMAKE_BACKUP=1\n")
         f.write("NO_ICON=0\nAUTO_SUGGEST=1\nHYPHEN_DEFAULT=0\nASCII_WRAP=72\n")
         f.write("DOCDRAWER=Documents\nGFXDRAWER=ClipArt\nMACRODRAWER=ARexx\nFONTDRAWER=Fonts\n")
 

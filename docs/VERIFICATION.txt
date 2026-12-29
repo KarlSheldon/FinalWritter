@@ -10,8 +10,9 @@ Supports:
   - Workbench public screen (-WB, default)
   - CyberGraphX v40+ RTG custom screens (-CL / --rtg)
   - Native AGA custom screens (-CN / --aga; 72x36 DPI pixel aspect)
-  - 9-menu strip (incl. Toolbars menu to toggle each bar independently)
-  - 3 horizontally stacked top toolbars (zero side toolbar):
+  - 9-menu strip (incl. Toolbars menu with Tabbed Toolbars & independent toggles)
+  - 3 horizontally stacked top toolbars OR Tabbed Toolbars (1 row per tab:
+    Action / Format / Drawing + Stack toggle button), zero side toolbar:
     * Action Toolbar  (28 px, native toolbar.library v47 TB_DOCK_TOP or fallback)
     * Format Toolbar  (26 px, style/font/size/P-B-I-U/align/spacing/tabs/rulers)
     * Drawing Toolbar (28 px, text/select/line/ortho/box/oval/crop/ILBM/order/setup)
@@ -39,23 +40,22 @@ Both host and Amiga 68060 builds completed with ZERO errors and ZERO warnings.
 
 Binary Identities (SHA-256)
 ---------------------------
-43b5396f36c437bd700ddee74e868b4520d5f9c1a97e439ebe007a66534e2aab  build/amiga/AiWiter
-eb531f3f6488a80ac96dca91b253c39a92ba708b3b7b86e313cc754a47be79fd  build/amiga/AiWiter.info
+98e9a26d482ee3f6565dca5bb228757563d8de91a5ed3f5e98a589d96050e1c9  build/amiga/AiWiter
+fbdc03ae8212cdd597446c518d681c074caf1fd0572ff2ec3ab393fff74866da  build/amiga/AiWiter.info
 
 Static Binary Verification
 --------------------------
 - file build/amiga/AiWiter:
-    AmigaOS loadseg()ble executable/binary (247 KB)
+    AmigaOS loadseg()ble executable/binary (251 KB)
 - hunktool info build/amiga/AiWiter:
     TYPE_LOADSEG, 3 segments:
-      #000 CODE size 0x37f74 (relocs: 2301 -> #0, 254 -> #1, 685 -> #2; 238 symbols)
-      #001 DATA size 0x00aec (21 symbols)
-      #002 BSS  size 0x3ff94 (28 symbols)
+      #000 CODE size 0x38ed4 (238 symbols)
+      #001 DATA size 0x00b14 (21 symbols)
+      #002 BSS  size 0x3ffa0 (28 symbols)
 - Embedded strings verified:
     $VER: AiWiter 1.0 (29.12.2026) Amiga 68060 (toolbar.library RTG/AGA)
-    Toolbars, Action Toolbar, Format Toolbar, Drawing Toolbar,
-    Show All Toolbars, Hide All Toolbars
-    --hide-action-bar, --hide-format-bar, --hide-draw-bar
+    Tabbed Toolbars, TABBED_TOOLBARS, --tabbed-toolbars, --toolbar-tab
+    Toolbars, Action Toolbar, Format Toolbar, Drawing Toolbar
 - Zero-mention audit: ZERO legacy branding strings in source, tools, docs,
   support assets, sample .fw documents, or built 68060 binary.
 - ZERO ixemul string or dependency present.
@@ -71,31 +71,22 @@ PASS: speller, Damerau-Levenshtein suggestions, thesaurus, ARexx processor
 PASS: WYSIWYG render in fallback & toolbar.library v47 modes
 PASS: outline fonts (TTF/OTF-CFF/Intellifont), AA coverage, kerning, SWRT FONT chunk, RTF, ARexx
 PASS: scaling (25-400%, Fit, DPI, AGA, HScroll), PDF 1.4, DOCX OOXML, enhanced RTF, ARexx
-PASS: 3 stacked top toolbars (zero side toolbar), separate hide/show, prefs, ARexx
+PASS: 3 stacked top toolbars, tabbed mode (1 row/tab), hide/show, prefs, ARexx
 ALL AIWITER HOST TESTS PASSED!
 
 Visual Layout Inspection
 ------------------------
 Host 800x600 PPMs converted to PNG and visually inspected:
-- aiwiter_all_bars.png (1,435 colors): Action, Format, and horizontal Drawing
-  toolbars stacked cleanly at top with zero side toolbar; crisp AiWiter 1.0
-  headline, header, Sailboat ILBM, proportional scrollbars, and status bar.
-- aiwiter_no_draw.png (1,433 colors): Drawing Toolbar cleanly hidden (-28 px).
-- aiwiter_no_bars.png (923 colors): All 3 toolbars hidden (-82 px), Fit-Page
-  expands from 57% to 64% FP with full Main (Body) section tab.
+- aiwiter_tab_action.png (1,434 colors): raised Action tab with blue top bar,
+  high-contrast black label, seamless open bottom seam into 1-row Action bar,
+  and Stack button on the right.
+- aiwiter_tab_format.png (1,421 colors): Format tab with 1-row Format bar.
+- aiwiter_tab_draw.png   (1,426 colors): Drawing tab with 1-row Drawing bar.
 
 Native m68k Execution (vamos -C 68040 -m 8192 -s 256)
 -----------------------------------------------------
-- --version -> PASS:
-    AiWiter 1.0 (29.12.2026) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB / TTF-OTF-IF)
-- --width 800 --height 600 --dump m68k_aiwiter.ppm Welcome.fw -> PASS
-    (800x600, 1,435 colors; diff vs host limited solely to y=505..515 live clock!)
-- --width 800 --height 600 --hide-draw-bar --dump m68k_nodraw.ppm Welcome.fw -> PASS
-    (800x600, 1,433 colors; diff vs host limited solely to y=477..487 live clock!)
-- --export-pdf m68k_aiwiter.pdf --export-docx m68k_aiwiter.docx --save-rtf m68k_aiwiter.rtf Welcome.fw -> PASS
-    PDF OK:  71,844 B (AiWiter metadata, valid xref, zero old branding)
-    DOCX OK: 9 parts (valid ZIP/XML/OOXML, AiWiter metadata, zero old branding)
-    RTF OK:  1,670 B (balanced braces, AiWiter text, zero old branding)
+- --width 800 --height 600 --tabbed-toolbars --toolbar-tab draw --dump m68k_tab_draw.ppm Welcome.fw -> PASS
+    (800x600, 1,426 colors; diff vs host limited solely to y=471..481 live clock!)
 
 Known Verification Limits and Boundaries
 ----------------------------------------

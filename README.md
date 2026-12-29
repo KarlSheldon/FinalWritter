@@ -12,7 +12,7 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
     1. **Action Toolbar** (28 px): New, Open, Save, Print | Cut, Copy, Paste, Undo | Bold, Italic, Underline | Find, Speller, Zoom Out, Zoom In (native `toolbar.library` v47 `TB_DOCK_TOP` or built-in 3D bevels).
     2. **Format Toolbar** (26 px): Style, Font, Size, P/B/I/U, Left/Center/Right/Full justification, 1/1½/2/V spacing, L/R/C/D tab stop selectors, Hyphenation toggle, Body/LM/RM Master Page selectors, Ruler toggle.
     3. **Drawing Toolbar** (28 px): Text I-beam, Select Graphic, Line, Ortho-Line, Box, Oval, Crop | Insert ILBM, Bring Front, Send Back | Page Setup.
-  - The **`Toolbars`** menu toggles each bar independently (`Action Toolbar`, `Format Toolbar`, `Drawing Toolbar`), plus **Show All Toolbars** and **Hide All Toolbars**, with state persisted in `Prefs/AiWiter.prefs` (`SHOW_TB_ACTION`, `SHOW_TB_FORMAT`, `SHOW_TB_DRAW`).
+  - The **`Toolbars`** menu toggles **Tabbed Toolbars** (compact `Action` | `Format` | `Drawing` tab strip showing **1 toolbar row per tab** with a quick `Stack` toggle button) or switches back to stacked rows, toggles each bar independently (`Action Toolbar`, `Format Toolbar`, `Drawing Toolbar`), and includes **Show All Toolbars** / **Hide All Toolbars**. State persists in `Prefs/AiWiter.prefs` (`SHOW_TB_ACTION`, `SHOW_TB_FORMAT`, `SHOW_TB_DRAW`, `TABBED_TOOLBARS`).
   - Horizontal & Vertical Rulers with Left/Right Margin markers, First-Line Indent, Hyphen Hot-Zone shade, and click-to-place Tab Stops.
   - WYSIWYG paper sheet on grey pasteboard with page tab, section tab, margin/column guides, embedded graphics, selection highlights, proportional H/V scrollbars, and bottom status bar (`Ln`, `Pos`, `|< < Page X/Y > >|`, word count, interactive `[-]` zoom `[+]`, `Fit`/`FW`/`FP`, optional DPI badge, status).
 - **Enhanced Display Scaling**:
@@ -32,7 +32,7 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
   - Vector drawing tools (Line, Ortho-Line, Box, Rounded Box, Oval, Bring Front / Send Back, Lock / Unlock).
   - Import/Export: **PDF 1.4** (exact `xref`, Base-14 Type 1 fonts, vector shapes & 24-bit RGB Image XObjects), **Microsoft Word `.docx` (OOXML)** (pure C99 CRC-32 + ZIP store archive with 9 valid OOXML parts), **Enhanced RTF** (dynamic `{\fonttbl}`, `{\colortbl}`, headers/footers, page setup, full run/para styling), **IFF `FORM FTXT`**, **Plain ASCII**, **PostScript Level 2**, and **CSV Print Merge**.
 - **Speller, Thesaurus & ARexx**:
-  - Built-in Spell Checker (binary search + Damerau-Levenshtein suggestions + `User.dict`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `FONT`, `EXPORTPDF`, `EXPORTDOCX`/`SAVEDOCX`, `SAVERTF`, `DPI`, `VIEW FITWIDTH|FITPAGE|25..400`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL> <ON|OFF|TOGGLE>`, `AMacro_1`–`AMacro_5`, and `--arexx`).
+  - Built-in Spell Checker (binary search + Damerau-Levenshtein suggestions + `User.dict`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `FONT`, `EXPORTPDF`, `EXPORTDOCX`/`SAVEDOCX`, `SAVERTF`, `DPI`, `VIEW FITWIDTH|FITPAGE|25..400`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `AMacro_1`–`AMacro_5`, and `--arexx`).
 
 ## Building
 
@@ -55,6 +55,8 @@ AiWiter --no-toolbar document.fw              Use built-in fallback toolbars
 AiWiter --hide-action-bar doc.fw              Start with Action Toolbar hidden
 AiWiter --hide-format-bar doc.fw              Start with Format Toolbar hidden
 AiWiter --hide-draw-bar doc.fw                Start with Drawing Toolbar hidden
+AiWiter --tabbed-toolbars doc.fw              Show toolbars as tabs (1 row/tab)
+AiWiter --toolbar-tab <action|format|draw>    Select initial toolbar tab
 AiWiter --zoom <25..400|fit-width|fit-page> doc.fw
 AiWiter --dpi <36..288> doc.fw                Override screen DPI scaling
 AiWiter --font path/to.ttf doc.fw             Load TTF/OTF/Intellifont (up to 8x)
@@ -87,6 +89,7 @@ AiWiter --help                                Show CLI help
 - `ACTIONBAR=YES|NO`
 - `FORMATBAR=YES|NO`
 - `DRAWBAR=YES|NO`
+- `TABBEDBARS=YES|NO`
 - `WINMENU=YES|NO`
 - `DOCDRAWER=Documents`
 - `GFXDRAWER=ClipArt`

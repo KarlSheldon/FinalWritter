@@ -162,6 +162,7 @@ def main():
             "ACTIONBAR=YES",
             "FORMATBAR=YES",
             "DRAWBAR=YES",
+            "TABBEDBARS=NO",
             "WINMENU=YES",
             "DOCDRAWER=Documents",
             "GFXDRAWER=ClipArt",

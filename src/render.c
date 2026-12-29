@@ -514,6 +514,7 @@ void fw_app_init(FwApp *app)
     fw_spell_init(&app->dict);
     fw_build_toolbar_icons();
     app->zoom_pct = 100;
+    app->active_tb_tab = FW_TBTAB_ACTION;
     app->win_w = 800;
     app->win_h = 600;
     app->running = 1;
@@ -758,6 +759,77 @@ static void render_draw_toolbar(FwApp *app, int y)
             add_hit(app, x, y + 3, 24, 22, 1, tools[i].cmd);
             x += 26;
         }
+    }
+}
+
+static int resolve_active_tb_tab(const FwApp *app)
+{
+    int vis[3];
+    int k;
+    vis[FW_TBTAB_ACTION] = app->prefs.show_tb_action ? 1 : 0;
+    vis[FW_TBTAB_FORMAT] = app->prefs.show_tb_format ? 1 : 0;
+    vis[FW_TBTAB_DRAW]   = app->prefs.show_tb_draw   ? 1 : 0;
+    if (app->active_tb_tab >= 0 && app->active_tb_tab < 3 && vis[app->active_tb_tab]) {
+        return app->active_tb_tab;
+    }
+    for (k = 0; k < 3; k++) {
+        if (vis[k]) return k;
+    }
+    return -1;
+}
+
+static void render_toolbar_tabs(FwApp *app, int y, int active_tab)
+{
+    static const struct { const char *lbl; int w; int tab; int cmd; } tabs[3] = {
+        { "Action",  68, FW_TBTAB_ACTION, FW_CMD_TB_TAB_ACTION },
+        { "Format",  68, FW_TBTAB_FORMAT, FW_CMD_TB_TAB_FORMAT },
+        { "Drawing", 76, FW_TBTAB_DRAW,   FW_CMD_TB_TAB_DRAW }
+    };
+    int vis[3];
+    int x = 4, i;
+    vis[0] = app->prefs.show_tb_action ? 1 : 0;
+    vis[1] = app->prefs.show_tb_format ? 1 : 0;
+    vis[2] = app->prefs.show_tb_draw   ? 1 : 0;
+
+    /* Tab strip background and bottom highlight seam */
+    fill_rect(app, 0, y, app->win_w, 20, COL_CHROME_DK);
+    fill_rect(app, 0, y + 19, app->win_w, 1, COL_HILITE);
+
+    for (i = 0; i < 3; i++) {
+        int tw, act, lx;
+        if (!vis[i]) continue;
+        tw = tabs[i].w;
+        act = (tabs[i].tab == active_tab);
+        if (x + tw > app->win_w - 64) break;
+        if (act) {
+            /* Raised active tab with blue top accent and open bottom merging into toolbar pane */
+            fill_rect(app, x, y + 1, tw, 19, COL_CHROME);
+            fill_rect(app, x, y + 1, tw, 2, COL_BLUE);
+            fill_rect(app, x, y + 1, 1, 18, COL_HILITE);
+            fill_rect(app, x + tw - 1, y + 1, 1, 20, COL_SHADOW);
+            fill_rect(app, x + 1, y + 19, tw - 2, 2, COL_CHROME);
+            lx = x + (tw - (int)strlen(tabs[i].lbl) * 6) / 2;
+            draw_text_ui(app, lx, y + 7, tabs[i].lbl, COL_BLACK, 10);
+        } else {
+            /* Recessed inactive tab */
+            fill_rect(app, x, y + 3, tw, 16, 0xFF9C9C9CU);
+            fill_rect(app, x, y + 3, tw, 1, COL_HILITE);
+            fill_rect(app, x, y + 3, 1, 16, COL_HILITE);
+            fill_rect(app, x + tw - 1, y + 3, 1, 16, COL_SHADOW);
+            fill_rect(app, x, y + 18, tw, 1, COL_SHADOW);
+            lx = x + (tw - (int)strlen(tabs[i].lbl) * 6) / 2;
+            draw_text_ui(app, lx, y + 7, tabs[i].lbl, COL_BLACK, 10);
+        }
+        add_hit(app, x, y + 1, tw, 19, 1, tabs[i].cmd);
+        x += tw + 3;
+    }
+
+    /* Compact switch back to Stacked mode */
+    if (app->win_w > x + 64) {
+        int bx = app->win_w - 62;
+        draw_bevel(app, bx, y + 2, 58, 16, 0, COL_CHROME);
+        draw_text_ui(app, bx + 11, y + 6, "Stack", COL_BLACK, 6);
+        add_hit(app, bx, y + 2, 58, 16, 1, FW_CMD_TOGGLE_TB_TABBED);
     }
 }
 
@@ -1373,7 +1445,7 @@ void fw_app_apply_fit_zoom(FwApp *app)
 {
     const FwPageSetup *s;
     int32_t pw_dp, ph_dp;
-    int top_tb_h, cmd_h, draw_h, left_tb_w, ruler_h, vruler_w;
+    int top_tb_h, cmd_h, draw_h, total_tb_h, left_tb_w, ruler_h, vruler_w;
     int avail_w, avail_h;
     int dpi_x, dpi_y;
     int zw, zh, target;
@@ -1385,14 +1457,20 @@ void fw_app_apply_fit_zoom(FwApp *app)
     if (pw_dp < 720) pw_dp = 6120;
     if (ph_dp < 720) ph_dp = 7920;
 
-    top_tb_h = (!app->native_toolbar_active && app->prefs.show_tb_action) ? 28 : 0;
-    cmd_h = app->prefs.show_tb_format ? 26 : 0;
-    draw_h = app->prefs.show_tb_draw ? 28 : 0;
+    if (app->prefs.tabbed_toolbars) {
+        int atab = resolve_active_tb_tab(app);
+        total_tb_h = (atab < 0) ? 0 : (20 + (atab == FW_TBTAB_FORMAT ? 26 : 28));
+    } else {
+        top_tb_h = (!app->native_toolbar_active && app->prefs.show_tb_action) ? 28 : 0;
+        cmd_h = app->prefs.show_tb_format ? 26 : 0;
+        draw_h = app->prefs.show_tb_draw ? 28 : 0;
+        total_tb_h = top_tb_h + cmd_h + draw_h;
+    }
     left_tb_w = 0;
     ruler_h = app->prefs.ruler_mode > 0 ? 20 : 0;
     vruler_w = app->prefs.ruler_mode == 2 ? 20 : 0;
     avail_w = app->win_w - (left_tb_w + vruler_w) - 14 - 36;
-    avail_h = app->win_h - (top_tb_h + cmd_h + draw_h + ruler_h) - 22 - 12 - 36;
+    avail_h = app->win_h - (total_tb_h + ruler_h) - 22 - 12 - 36;
     if (avail_w < 64) avail_w = 64;
     if (avail_h < 64) avail_h = 64;
 
@@ -1408,12 +1486,16 @@ void fw_app_apply_fit_zoom(FwApp *app)
 
 void fw_render(FwApp *app)
 {
-    int top_tb_h = (!app->native_toolbar_active && app->prefs.show_tb_action) ? 28 : 0;
+    int tabbed = app->prefs.tabbed_toolbars ? 1 : 0;
+    int active_tab = tabbed ? resolve_active_tb_tab(app) : -1;
+    int tab_h = (tabbed && active_tab >= 0) ? 20 : 0;
+    int top_tb_h = (!tabbed && !app->native_toolbar_active && app->prefs.show_tb_action) ? 28 : 0;
     int cmd_y = top_tb_h;
-    int cmd_h = app->prefs.show_tb_format ? 26 : 0;
+    int cmd_h = (!tabbed && app->prefs.show_tb_format) ? 26 : 0;
     int draw_y = cmd_y + cmd_h;
-    int draw_h = app->prefs.show_tb_draw ? 28 : 0;
-    int ruler_y = draw_y + draw_h;
+    int draw_h = (!tabbed && app->prefs.show_tb_draw) ? 28 : 0;
+    int ruler_y = tabbed ? ((active_tab < 0) ? 0 : (tab_h + (active_tab == FW_TBTAB_FORMAT ? 26 : 28)))
+                         : (draw_y + draw_h);
     int ruler_h = app->prefs.ruler_mode > 0 ? 20 : 0;
     int vruler_w = app->prefs.ruler_mode == 2 ? 20 : 0;
     int status_h = 22;
@@ -1584,14 +1666,23 @@ void fw_render(FwApp *app)
 
     /* Chrome strips (always cleanly drawn over pasteboard edges) */
     set_clip(app, 0, 0, app->win_w, app->win_h);
-    if (!app->native_toolbar_active && app->prefs.show_tb_action) {
-        render_top_toolbar(app, 0);
-    }
-    if (app->prefs.show_tb_format) {
-        render_cmd_strip(app, cmd_y);
-    }
-    if (app->prefs.show_tb_draw) {
-        render_draw_toolbar(app, draw_y);
+    if (tabbed) {
+        if (active_tab >= 0) {
+            if (active_tab == FW_TBTAB_ACTION) render_top_toolbar(app, tab_h);
+            else if (active_tab == FW_TBTAB_FORMAT) render_cmd_strip(app, tab_h);
+            else if (active_tab == FW_TBTAB_DRAW) render_draw_toolbar(app, tab_h);
+            render_toolbar_tabs(app, 0, active_tab);
+        }
+    } else {
+        if (!app->native_toolbar_active && app->prefs.show_tb_action) {
+            render_top_toolbar(app, 0);
+        }
+        if (app->prefs.show_tb_format) {
+            render_cmd_strip(app, cmd_y);
+        }
+        if (app->prefs.show_tb_draw) {
+            render_draw_toolbar(app, draw_y);
+        }
     }
     if (ruler_h > 0) {
         if (vruler_w > 0) draw_bevel(app, 0, ruler_y, vruler_w, ruler_h, 0, COL_CHROME);

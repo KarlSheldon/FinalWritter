@@ -104,6 +104,8 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Cycle Rulers",    0,           0, 0, (APTR)FW_CMD_CYCLE_RULER },
 
     { NM_TITLE, (STRPTR)"Toolbars", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Tabbed Toolbars", 0, CHECKIT | MENUTOGGLE, 0, (APTR)FW_CMD_TOGGLE_TB_TABBED },
+    { NM_ITEM,  NM_BARLABEL,               0, 0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Action Toolbar",  0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)FW_CMD_TOGGLE_TB_ACTION },
     { NM_ITEM,  (STRPTR)"Format Toolbar",  0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)FW_CMD_TOGGLE_TB_FORMAT },
     { NM_ITEM,  (STRPTR)"Drawing Toolbar", 0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)FW_CMD_TOGGLE_TB_DRAW },
@@ -301,6 +303,8 @@ int fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs)
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->hide_tb_format = 1;
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"DRAWBAR");
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->hide_tb_draw = 1;
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"TABBEDBARS");
+            if (val && MatchToolValue(val, (STRPTR)"YES")) opts->init_tabbed_tb = 1;
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"WINMENU");
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_winmenu = 0;
             if (prefs) {
@@ -365,7 +369,10 @@ static void sync_toolbar_menu_checks(FwApp *app, FwAmigaCtx *ctx)
         struct MenuItem *mi;
         for (mi = m->FirstItem; mi; mi = mi->NextItem) {
             int cmd = (int)(uintptr_t)GTMENUITEM_USERDATA(mi);
-            if (cmd == FW_CMD_TOGGLE_TB_ACTION) {
+            if (cmd == FW_CMD_TOGGLE_TB_TABBED) {
+                if (app->prefs.tabbed_toolbars) mi->Flags |= CHECKED;
+                else mi->Flags &= (UWORD)~CHECKED;
+            } else if (cmd == FW_CMD_TOGGLE_TB_ACTION) {
                 if (app->prefs.show_tb_action) mi->Flags |= CHECKED;
                 else mi->Flags &= (UWORD)~CHECKED;
             } else if (cmd == FW_CMD_TOGGLE_TB_FORMAT) {
@@ -391,7 +398,7 @@ static void sync_chrome_cb(FwApp *app)
     sync_toolbar_menu_checks(app, ctx);
     if (ToolbarBase && ctx->tb_top) {
         struct TagItem t[2];
-        int want_vis = app->prefs.show_tb_action ? 1 : 0;
+        int want_vis = (!app->prefs.tabbed_toolbars && app->prefs.show_tb_action) ? 1 : 0;
         t[0].ti_Tag = TBT_Checked; t[1].ti_Tag = TAG_DONE; t[1].ti_Data = 0;
         t[0].ti_Data = (app->doc.cur_attr.style_flags & FW_STYLE_BOLD) ? 1 : 0;
         fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_top, FW_CMD_STYLE_BOLD, t);
@@ -468,7 +475,7 @@ static void setup_toolbar_library(FwApp *app, FwAmigaCtx *ctx)
         add_tile(ctx->tb_top, FW_CMD_ZOOM_IN,      0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_ZOOMIN,  "Zoom In");
         fw_tb_AttachWindow(ToolbarBase, ctx->window, ctx->tb_top, TB_DOCK_TOP);
         ctx->last_tb_action_vis = 1;
-        if (!app->prefs.show_tb_action) {
+        if (app->prefs.tabbed_toolbars || !app->prefs.show_tb_action) {
             fw_tb_SetVisible(ToolbarBase, ctx->window, TB_DOCK_TOP, 0);
             ctx->last_tb_action_vis = 0;
         }

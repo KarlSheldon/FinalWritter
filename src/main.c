@@ -20,6 +20,8 @@ static void print_help(void)
     printf("  --hide-action-bar   Start with Action Toolbar hidden\n");
     printf("  --hide-format-bar   Start with Format Toolbar hidden\n");
     printf("  --hide-draw-bar     Start with Drawing Toolbar hidden\n");
+    printf("  --tabbed-toolbars   Show toolbars as tabs (1 row per tab)\n");
+    printf("  --toolbar-tab <t>   Initial tab: action, format, or draw\n");
     printf("Batch / Export / Scripting Options:\n");
     printf("  --dump <out.ppm>    Render WYSIWYG workspace framebuffer to PPM file\n");
     printf("  --stats             Print document statistics\n");
@@ -48,6 +50,7 @@ int main(int argc, char **argv)
     app.opts.display_mode = FW_DISP_WB;
     app.opts.use_toolbar = 1;
     app.opts.use_winmenu = 1;
+    app.opts.init_tb_tab = -1;
 
     if (argc == 0) {
         fw_plat_parse_workbench(argv, &app.opts, &app.prefs);
@@ -63,6 +66,13 @@ int main(int argc, char **argv)
             else if (strcmp(a, "--hide-action-bar") == 0) app.opts.hide_tb_action = 1;
             else if (strcmp(a, "--hide-format-bar") == 0) app.opts.hide_tb_format = 1;
             else if (strcmp(a, "--hide-draw-bar") == 0) app.opts.hide_tb_draw = 1;
+            else if (strcmp(a, "--tabbed-toolbars") == 0) app.opts.init_tabbed_tb = 1;
+            else if (strcmp(a, "--toolbar-tab") == 0 && i + 1 < argc) {
+                const char *tv = argv[++i];
+                if (fw_strcasecmp(tv, "action") == 0) app.opts.init_tb_tab = FW_TBTAB_ACTION;
+                else if (fw_strcasecmp(tv, "format") == 0) app.opts.init_tb_tab = FW_TBTAB_FORMAT;
+                else if (fw_strcasecmp(tv, "draw") == 0 || fw_strcasecmp(tv, "drawing") == 0) app.opts.init_tb_tab = FW_TBTAB_DRAW;
+            }
             else if (strcmp(a, "--width") == 0 && i + 1 < argc) app.opts.req_width = atoi(argv[++i]);
             else if (strcmp(a, "--height") == 0 && i + 1 < argc) app.opts.req_height = atoi(argv[++i]);
             else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) {
@@ -114,6 +124,8 @@ int main(int argc, char **argv)
     if (app.opts.hide_tb_action) app.prefs.show_tb_action = 0;
     if (app.opts.hide_tb_format) app.prefs.show_tb_format = 0;
     if (app.opts.hide_tb_draw)   app.prefs.show_tb_draw   = 0;
+    if (app.opts.init_tabbed_tb) app.prefs.tabbed_toolbars = 1;
+    if (app.opts.init_tb_tab >= 0) app.active_tb_tab = app.opts.init_tb_tab;
 
     if (app.opts.init_dpi_x > 0) app.prefs.screen_dpi_x = app.opts.init_dpi_x;
     if (app.opts.init_dpi_y > 0) app.prefs.screen_dpi_y = app.opts.init_dpi_y;

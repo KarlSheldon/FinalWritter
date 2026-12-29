@@ -962,9 +962,9 @@ int fw_save_prefs(const FwPrefs *p, const char *path)
     fprintf(fp, "UNITS=%u\nRULER_MODE=%u\nSHOW_GUIDES=%u\nMAKE_BACKUP=%u\n",
             (unsigned)p->units, (unsigned)p->ruler_mode,
             (unsigned)p->show_guides, (unsigned)p->make_backup);
-    fprintf(fp, "SHOW_TB_ACTION=%u\nSHOW_TB_FORMAT=%u\nSHOW_TB_DRAW=%u\n",
+    fprintf(fp, "SHOW_TB_ACTION=%u\nSHOW_TB_FORMAT=%u\nSHOW_TB_DRAW=%u\nTABBED_TOOLBARS=%u\n",
             (unsigned)p->show_tb_action, (unsigned)p->show_tb_format,
-            (unsigned)p->show_tb_draw);
+            (unsigned)p->show_tb_draw, (unsigned)p->tabbed_toolbars);
     fprintf(fp, "NO_ICON=%u\nAUTO_SUGGEST=%u\nHYPHEN_DEFAULT=%u\nASCII_WRAP=%u\n",
             (unsigned)p->no_icon, (unsigned)p->auto_suggest,
             (unsigned)p->hyphen_default, (unsigned)p->ascii_wrap_cols);
@@ -994,6 +994,7 @@ int fw_load_prefs(FwPrefs *p, const char *path)
         else if (fw_strcasecmp(line, "SHOW_TB_ACTION") == 0) p->show_tb_action = (uint8_t)(atoi(eq) ? 1 : 0);
         else if (fw_strcasecmp(line, "SHOW_TB_FORMAT") == 0) p->show_tb_format = (uint8_t)(atoi(eq) ? 1 : 0);
         else if (fw_strcasecmp(line, "SHOW_TB_DRAW") == 0) p->show_tb_draw = (uint8_t)(atoi(eq) ? 1 : 0);
+        else if (fw_strcasecmp(line, "TABBED_TOOLBARS") == 0) p->tabbed_toolbars = (uint8_t)(atoi(eq) ? 1 : 0);
         else if (fw_strcasecmp(line, "MAKE_BACKUP") == 0) p->make_backup = (uint8_t)atoi(eq);
         else if (fw_strcasecmp(line, "NO_ICON") == 0) p->no_icon = (uint8_t)atoi(eq);
         else if (fw_strcasecmp(line, "AUTO_SUGGEST") == 0) p->auto_suggest = (uint8_t)atoi(eq);

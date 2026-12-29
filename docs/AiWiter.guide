@@ -40,8 +40,9 @@ toolbar):
   2. Format Toolbar  (26 px): Style, Font, Size, Alignment, Spacing, Tabs
   3. Drawing Toolbar (28 px): Text/Graphic tools, ILBM, Front/Back, Setup
 
-Use the Toolbars menu to show or hide each toolbar separately, or choose
-Show All Toolbars / Hide All Toolbars.
+Use the Toolbars menu to toggle Tabbed Toolbars (1 row per tab with Action,
+Format, and Drawing tabs + Stack button), show or hide each toolbar
+separately, or choose Show All Toolbars / Hide All Toolbars.
 @endnode
 
 @node "Formats" "File Formats & Printing"
@@ -68,8 +69,8 @@ Supported commands:
   DELETE, CUT, COPY, PASTE, SELECTALL, OPENFONT, FONT, FONTSIZE,
   STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT, GOTOPAGE,
   VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y],
-  TOOLBAR <ACTION|FORMAT|DRAW|ALL> <ON|OFF|TOGGLE>,
-  STATISTICS, SPELLCHECK, QUIT.
+  TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>,
+  TOOLBAR TAB <ACTION|FORMAT|DRAW>, STATISTICS, SPELLCHECK, QUIT.
 @endnode
 
 @node "Keys" "Cursor & Keyboard Shortcuts"
@@ -89,6 +90,7 @@ Cursor movement:
 @node "CLI" "CLI Options & ToolTypes"
   -WB | -CL | -CN | --rtg | --aga | --width N | --height N | --no-toolbar
   --hide-action-bar | --hide-format-bar | --hide-draw-bar
+  --tabbed-toolbars | --toolbar-tab <action|format|draw>
   --zoom <25..400|fit-width|fit-page> | --dpi <36..288>
   --font path | --list-fonts | --dump out.ppm | --stats | --spell
   --export-pdf | --export-docx | --save-docx | --export-rtf | --save-rtf
@@ -96,6 +98,6 @@ Cursor movement:
 
 Workbench ToolTypes:
   SCREEN, WIDTH, HEIGHT, ZOOM=25..400|FITWIDTH|FITPAGE, DPI=36..288,
-  TOOLBAR, ACTIONBAR, FORMATBAR, DRAWBAR, WINMENU, DOCDRAWER, GFXDRAWER,
-  MACRODRAWER, FONTDRAWER=Fonts, MAKEBACKUP, STACK=262144.
+  TOOLBAR, ACTIONBAR, FORMATBAR, DRAWBAR, TABBEDBARS, WINMENU, DOCDRAWER,
+  GFXDRAWER, MACRODRAWER, FONTDRAWER=Fonts, MAKEBACKUP, STACK=262144.
 @endnode
