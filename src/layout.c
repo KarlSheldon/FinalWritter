@@ -37,23 +37,7 @@ static FwLayoutLine *push_line(FwLayout *lay)
 
 int32_t fw_measure_char_dp(const FwTextAttr *a, char ch)
 {
-    int adv;
-    int sz;
-    int wp;
-    if (ch == '\t') return 360; /* fallback tab width */
-    sz = (a->size_pt >= 6 && a->size_pt <= 96) ? (int)a->size_pt : 12;
-    if (a->position != FW_POS_NORMAL) sz = (sz * 7) / 10;
-    if (a->case_mode == FW_CASE_ALLCAPS && islower((unsigned char)ch)) {
-        ch = (char)toupper((unsigned char)ch);
-    } else if (a->case_mode == FW_CASE_SMALLCAPS && islower((unsigned char)ch)) {
-        ch = (char)toupper((unsigned char)ch);
-        sz = (sz * 4) / 5;
-    }
-    adv = fw_glyph_adv_em100((int)a->font_id, (unsigned char)ch);
-    if (a->style_flags & FW_STYLE_BOLD) adv += 6;
-    wp = (a->width_pct >= 50 && a->width_pct <= 200) ? (int)a->width_pct : 100;
-    /* 1 pt = 10 dp; adv is in 1/100 em -> dp = sz * 10 * adv * wp / 10000 */
-    return (int32_t)((sz * adv * wp) / 1000);
+    return fw_fonts_measure_char_dp(a, ch);
 }
 
 static int32_t line_height_for_para(const FwDocument *doc, const FwParagraph *p, int s, int e, int32_t *out_asc)
@@ -68,8 +52,8 @@ static int32_t line_height_for_para(const FwDocument *doc, const FwParagraph *p,
         max_pt = a->size_pt;
         var_pt = a->leading_pt;
     } else if (s == e) {
-        max_pt = doc->cur_attr.size_pt;
-        var_pt = doc->cur_attr.leading_pt;
+        max_pt = 12;
+        var_pt = 0;
     } else {
         for (i = s; i < e; i++) {
             const FwTextAttr *a = &doc->attrs.items[p->attr_ids[i]];
@@ -120,6 +104,7 @@ int32_t fw_measure_text_dp(const FwDocument *doc, const FwParagraph *p, int s, i
 {
     int32_t x = 0;
     int i = s;
+    char prev_ch = 0;
     while (i < e) {
         if (p->text[i] == FW_FIELD_START) {
             char exp[96];
@@ -131,7 +116,11 @@ int32_t fw_measure_text_dp(const FwDocument *doc, const FwParagraph *p, int s, i
             if (j < e && p->text[j] == FW_FIELD_END) j++;
             fw_doc_expand_text(doc, page_num_1based, p->text + i, j - i, exp, sizeof(exp));
             elen = (int)strlen(exp);
-            for (ep = exp; elen > 0; ep++, elen--) x += fw_measure_char_dp(a, *ep);
+            for (ep = exp; elen > 0; ep++, elen--) {
+                if (prev_ch) x += fw_fonts_kern_dp(a, prev_ch, *ep);
+                x += fw_measure_char_dp(a, *ep);
+                prev_ch = *ep;
+            }
             i = j;
         } else if (p->text[i] == '\t') {
             int32_t nxt = x + 360;
@@ -144,20 +133,30 @@ int32_t fw_measure_text_dp(const FwDocument *doc, const FwParagraph *p, int s, i
                 int k = i + 1;
                 int32_t seg_w = 0, dec_w = 0;
                 int saw_dot = 0;
+                char sprev = 0;
                 while (k < e && p->text[k] != '\t') {
-                    int32_t cw = fw_measure_char_dp(&doc->attrs.items[p->attr_ids[k]], p->text[k]);
+                    const FwTextAttr *ka = &doc->attrs.items[p->attr_ids[k]];
+                    int32_t cw = fw_measure_char_dp(ka, p->text[k]);
+                    if (sprev && p->attr_ids[k] == p->attr_ids[k - 1]) cw += fw_fonts_kern_dp(ka, sprev, p->text[k]);
                     seg_w += cw;
                     if (!saw_dot && p->text[k] == '.') saw_dot = 1;
                     if (!saw_dot) dec_w += cw;
+                    sprev = p->text[k];
                     k++;
                 }
                 if (al == FW_TAB_RIGHT) x = (nxt - seg_w > x) ? nxt - seg_w : x + 40;
                 else if (al == FW_TAB_CENTER) x = (nxt - seg_w / 2 > x) ? nxt - seg_w / 2 : x + 40;
                 else if (al == FW_TAB_DECIMAL) x = (nxt - dec_w > x) ? nxt - dec_w : x + 40;
             }
+            prev_ch = 0;
             i++;
         } else {
-            x += fw_measure_char_dp(&doc->attrs.items[p->attr_ids[i]], p->text[i]);
+            const FwTextAttr *a = &doc->attrs.items[p->attr_ids[i]];
+            if (prev_ch && i > s && p->attr_ids[i] == p->attr_ids[i - 1]) {
+                x += fw_fonts_kern_dp(a, prev_ch, p->text[i]);
+            }
+            x += fw_measure_char_dp(a, p->text[i]);
+            prev_ch = p->text[i];
             i++;
         }
     }
@@ -219,7 +218,12 @@ static void layout_section(FwLayout *lay, const FwDocument *doc, int sec_idx,
                     if (step_end < par->len) step_end++;
                     cw = fw_measure_text_dp(doc, par, end, step_end, page + doc->setup.first_page_num);
                 } else {
-                    cw = fw_measure_char_dp(&doc->attrs.items[par->attr_ids[end]], par->text[end]);
+                    const FwTextAttr *ea = &doc->attrs.items[par->attr_ids[end]];
+                    cw = fw_measure_char_dp(ea, par->text[end]);
+                    if (end > start && par->text[end - 1] != FW_FIELD_END &&
+                        par->attr_ids[end] == par->attr_ids[end - 1]) {
+                        cw += fw_fonts_kern_dp(ea, par->text[end - 1], par->text[end]);
+                    }
                 }
                 if (par->text[end] == ' ' || par->text[end] == '-') {
                     last_break = step_end;

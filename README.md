@@ -12,17 +12,19 @@ Uses **`toolbar.library` v47.1** (window-attached menus and dual docked icon too
   - Persistent Formatting Command Strip (Style, Font, Size, P/B/I/U, Left/Center/Right/Full justification, 1/1½/2/V spacing, L/R/C/D tab stop selectors, Hyphenation toggle, Body/LM/RM Master Page selectors, Ruler toggle).
   - Horizontal & Vertical Rulers with Left/Right Margin markers, First-Line Indent, Hyphen Hot-Zone shade, and click-to-place Tab Stops.
   - WYSIWYG paper sheet on grey pasteboard with page tab, section tab, margin/column guides, embedded graphics, selection highlights, scrollbars, and bottom status bar (`Ln`, `Pos`, `|< < Page X/Y > >|`, word count, zoom, status).
-- **Rich Word Processing Engine**:
-  - Proportional `SoftSerif` & `SoftSans` plus fixed-pitch `Topaz` & `Courier` typography (8–72 pt, bold, italic with oblique %, underline, double underline, strikethrough, super/subscript, width %, small/all caps, 8 colors).
+- **Rich Word Processing & Outline Typography Engine**:
+  - Built-in anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenType CFF (`.otf`)**, and **Compugraphic Intellifont (`.type`/`.otag` + native AmigaOS `bullet.library` v39+ bridge)** outline font engine using pure C99 integer/fixed-point math with a 4×4 supersampled scanline rasterizer, 128-slot LRU glyph cache, and pair kerning.
+  - Classic built-in `SoftSerif`, `SoftSans`, `Topaz`, and `Courier` fallback slots remain available (8–96 pt, bold, italic with oblique %, underline, double underline, strikethrough, super/subscript, width %, small/all caps, 8 colors).
+  - Bundled open-licensed outline fonts under `Fonts/`: `LiberationSerif.ttf` (TTF), `LiberationSans.ttf` (TTF), `Loma.otf` (OpenType CFF), and `SoftTimes.otag`/`.type` (Intellifont `CGI2` v2), plus `FONTS_LICENSE.txt`.
   - Named styles (`No Style`, `Body Text`, `Headline`, `Subhead 1`, `Subhead 2`, `Outline 1`–`Outline 4`) and outline Promote/Demote.
   - 32-level undo stack, Copy/Paste Ruler, dynamic `DATE`/`TIME`/`PAGE`/`MERGE` fields, paragraph sorting, document statistics, 1–4 snaking columns, Master Pages, Headers & Footers, and Final Copy II Appendix A cursor navigation.
 - **Graphics & File Formats**:
-  - Native big-endian **IFF `FORM SWRT`** save/load with `.BAK` backup option.
+  - Native big-endian **IFF `FORM SWRT`** save/load with `.BAK` backup option and portable `FONT` table chunk remapping.
   - **IFF `FORM ILBM`** bitmap decoder (1–8 bitplane CMAP + ByteRun1 PackBits + 24-bit planar) with scaling and cropping.
   - Vector drawing tools (Line, Ortho-Line, Box, Rounded Box, Oval, Bring Front / Send Back, Lock / Unlock).
-  - Import/Export: **IFF `FORM FTXT`**, **Plain ASCII**, **RTF**, **PostScript Level 2** (with vector shapes & grayscale ILBM), and **CSV Print Merge**.
+  - Import/Export: **IFF `FORM FTXT`**, **Plain ASCII**, **RTF** (dynamic `{\fonttbl ...}` for all loaded fonts), **PostScript Level 2** (with vector shapes & grayscale ILBM), and **CSV Print Merge**.
 - **Speller, Thesaurus & ARexx**:
-  - Built-in Spell Checker (binary search + Damerau-Levenshtein suggestions + `User.dict`), Thesaurus synonym lookup, and Final Copy II Chapter 12 ARexx command processor (`AMacro_1`–`AMacro_5` & `--arexx`).
+  - Built-in Spell Checker (binary search + Damerau-Levenshtein suggestions + `User.dict`), Thesaurus synonym lookup, and Final Copy II Chapter 12 ARexx command processor (`OPENFONT`, `FONT`, `AMacro_1`–`AMacro_5`, and `--arexx`).
 
 ## Building
 
@@ -42,6 +44,8 @@ FinalWritter                              Launch GUI on Workbench screen
 FinalWritter -CL document.fw              Custom CyberGraphX RTG screen
 FinalWritter -CN document.fw              Custom native AGA screen
 FinalWritter --no-toolbar document.fw     Use built-in fallback toolbars
+FinalWritter --font path/to.ttf doc.fw    Load TrueType/OpenType/Intellifont (up to 8x)
+FinalWritter --list-fonts                 List loaded bitmap and outline fonts
 FinalWritter --dump out.ppm doc.fw        Render WYSIWYG workspace to PPM
 FinalWritter --stats doc.fw               Print document statistics
 FinalWritter --spell doc.fw               Run spell check report
@@ -65,7 +69,7 @@ FinalWritter --help                       Show CLI help
 - `DOCDRAWER=Documents`
 - `GFXDRAWER=ClipArt`
 - `MACRODRAWER=ARexx`
-- `FONTDRAWER=FONTS:`
+- `FONTDRAWER=Fonts`
 - `MAKEBACKUP`
 - `STACK=262144`
 

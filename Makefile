@@ -8,13 +8,13 @@ COMMON_WARN := -Wall -Wextra -fno-strict-aliasing
 AMIGA_FLAGS := -m68060 -m68881 -O2 -std=c99 $(COMMON_WARN) -D__AMIGA__
 HOST_FLAGS  := -O2 -std=c99 -D_DEFAULT_SOURCE $(COMMON_WARN)
 
-CORE_SRC  := src/doc.c src/layout.c src/ilbm.c src/io_formats.c \
+CORE_SRC  := src/doc.c src/layout.c src/outline_font.c src/ilbm.c src/io_formats.c \
              src/spell.c src/arexx.c src/render.c src/ui.c
 AMIGA_SRC := $(CORE_SRC) src/amiga_plat.c src/main.c
 HOST_SRC  := $(CORE_SRC) src/host_plat.c src/main.c
 TEST_SRC  := $(CORE_SRC) src/host_plat.c tests/test_finalwritter.c
 
-HDRS := src/fw.h src/font_data.h src/toolbar_minimal.h src/cgx_minimal.h
+HDRS := src/fw.h src/font_data.h src/outline_font.h src/toolbar_minimal.h src/cgx_minimal.h
 
 .PHONY: all host host-test amiga icon assets clean
 

@@ -8,6 +8,7 @@
 """
 import math
 import os
+import shutil
 import struct
 import sys
 
@@ -337,7 +338,332 @@ def pack_pfmt(left=0, right=5040, indent=0, hot=360, align=0, spacing=0, hyphen=
     return hdr + bytes(tb)
 
 
-def write_swrt(path, attrs, styles, sections, graphics=(), setup=None):
+def _be16(data, off):
+    return struct.unpack_from(">H", data, off)[0]
+
+
+def _bes16(data, off):
+    return struct.unpack_from(">h", data, off)[0]
+
+
+def _be32(data, off):
+    return struct.unpack_from(">I", data, off)[0]
+
+
+def _sfnt_tables(data):
+    nt = _be16(data, 4)
+    tbl = {}
+    for i in range(nt):
+        o = 12 + i * 16
+        tag = data[o:o + 4]
+        off = _be32(data, o + 8)
+        ln = _be32(data, o + 12)
+        tbl[tag] = (off, ln)
+    return tbl
+
+
+def _cmap_lookup(data, cmap_off, cp):
+    nt = _be16(data, cmap_off + 2)
+    best = None
+    for i in range(nt):
+        eo = cmap_off + 4 + i * 8
+        pid, eid, so = struct.unpack_from(">HHI", data, eo)
+        if pid == 3 and eid in (1, 10):
+            best = cmap_off + so
+            if eid == 10:
+                break
+        elif pid == 0 and best is None:
+            best = cmap_off + so
+    if best is None:
+        return 0
+    fmt = _be16(data, best)
+    if fmt == 4:
+        seg_x2 = _be16(data, best + 6)
+        segs = seg_x2 // 2
+        end_base = best + 14
+        start_base = end_base + seg_x2 + 2
+        delta_base = start_base + seg_x2
+        range_base = delta_base + seg_x2
+        for i in range(segs):
+            ec = _be16(data, end_base + i * 2)
+            sc = _be16(data, start_base + i * 2)
+            if sc <= cp <= ec:
+                id_delta = _bes16(data, delta_base + i * 2)
+                id_ro = _be16(data, range_base + i * 2)
+                if id_ro == 0:
+                    return (cp + id_delta) & 0xFFFF
+                go = range_base + i * 2 + id_ro + (cp - sc) * 2
+                gid = _be16(data, go)
+                return (gid + id_delta) & 0xFFFF if gid else 0
+    return 0
+
+
+def _decode_simple_glyf(data, g_off, g_end):
+    """Return list of contours, each a list of (on_curve, x, y)."""
+    if g_end - g_off < 10:
+        return []
+    n_cont = _bes16(data, g_off)
+    if n_cont <= 0:
+        return []
+    ends = [_be16(data, g_off + 10 + i * 2) for i in range(n_cont)]
+    n_pts = ends[-1] + 1
+    p = g_off + 10 + n_cont * 2
+    inst_len = _be16(data, p)
+    p += 2 + inst_len
+    flags = []
+    while len(flags) < n_pts:
+        f = data[p]
+        p += 1
+        flags.append(f)
+        if f & 0x08:
+            rep = data[p]
+            p += 1
+            flags.extend([f] * rep)
+    xs = [0] * n_pts
+    cur = 0
+    for i in range(n_pts):
+        f = flags[i]
+        if f & 0x02:
+            d = data[p]; p += 1
+            cur += d if (f & 0x10) else -d
+        elif not (f & 0x10):
+            cur += _bes16(data, p); p += 2
+        xs[i] = cur
+    ys = [0] * n_pts
+    cur = 0
+    for i in range(n_pts):
+        f = flags[i]
+        if f & 0x04:
+            d = data[p]; p += 1
+            cur += d if (f & 0x20) else -d
+        elif not (f & 0x20):
+            cur += _bes16(data, p); p += 2
+        ys[i] = cur
+    contours = []
+    s = 0
+    for e in ends:
+        c = [(bool(flags[i] & 1), xs[i], ys[i]) for i in range(s, e + 1)]
+        if c:
+            contours.append(c)
+        s = e + 1
+    return contours
+
+
+def _contours_to_cgi_cmds(contours, scale=1.0):
+    """Encode contours to CGIF/CGI2 bytecode: 1=moveto, 2=lineto, 3=quadto, 4=close."""
+    out = bytearray()
+    ncmds = 0
+
+    def q(v):
+        iv = int(round(v * scale))
+        return max(-32767, min(32767, iv))
+
+    for c in contours:
+        n = len(c)
+        if n < 2:
+            continue
+        # Start on an on-curve point
+        first_on = -1
+        for i, pt in enumerate(c):
+            if pt[0]:
+                first_on = i
+                break
+        if first_on >= 0:
+            pts = c[first_on:] + c[:first_on]
+            sx, sy = pts[0][1], pts[0][2]
+            rest = pts[1:]
+        else:
+            sx = (c[-1][1] + c[0][1]) * 0.5
+            sy = (c[-1][2] + c[0][2]) * 0.5
+            rest = c[:]
+        out += struct.pack(">Bhh", 1, q(sx), q(sy))
+        ncmds += 1
+        i = 0
+        m = len(rest)
+        while i < m:
+            on, x, y = rest[i]
+            if on:
+                out += struct.pack(">Bhh", 2, q(x), q(y))
+                ncmds += 1
+                i += 1
+            else:
+                if i + 1 < m:
+                    on2, x2, y2 = rest[i + 1]
+                    if on2:
+                        out += struct.pack(">Bhhhh", 3, q(x), q(y), q(x2), q(y2))
+                        ncmds += 1
+                        i += 2
+                    else:
+                        mx, my = (x + x2) * 0.5, (y + y2) * 0.5
+                        out += struct.pack(">Bhhhh", 3, q(x), q(y), q(mx), q(my))
+                        ncmds += 1
+                        i += 1
+                else:
+                    out += struct.pack(">Bhhhh", 3, q(x), q(y), q(sx), q(sy))
+                    ncmds += 1
+                    i += 1
+        out += struct.pack(">B", 4)
+        ncmds += 1
+    return bytes(out), ncmds
+
+
+def make_intellifont_from_ttf(ttf_path, out_type_path, out_otag_path, family="SoftTimes"):
+    """Build a real Compugraphic Intellifont CGI2 v2 (.type) + Amiga .otag pair from a TTF."""
+    with open(ttf_path, "rb") as f:
+        data = f.read()
+    tbl = _sfnt_tables(data)
+    head_off, _ = tbl[b"head"]
+    hhea_off, _ = tbl[b"hhea"]
+    hmtx_off, _ = tbl[b"hmtx"]
+    cmap_off, _ = tbl[b"cmap"]
+    loca_off, _ = tbl[b"loca"]
+    glyf_off, glyf_len = tbl[b"glyf"]
+
+    upem = _be16(data, head_off + 18)
+    loca_fmt = _bes16(data, head_off + 50)
+    asc = _bes16(data, hhea_off + 4)
+    desc = _bes16(data, hhea_off + 6)
+    num_hmetrics = _be16(data, hhea_off + 34)
+    scale = 1000.0 / float(upem) if upem else 1.0
+    out_upem = 1000
+    out_asc = int(round(asc * scale))
+    out_desc = int(round(desc * scale))
+
+    def get_loca(gid):
+        if loca_fmt == 0:
+            return _be16(data, loca_off + gid * 2) * 2
+        return _be32(data, loca_off + gid * 4)
+
+    def get_adv(gid):
+        idx = min(gid, num_hmetrics - 1)
+        return int(round(_be16(data, hmtx_off + idx * 4) * scale))
+
+    # Extract ASCII 32..126
+    entries = []
+    cmd_blob = bytearray()
+    glyphs = list(range(32, 127))
+    hdr_sz = 20
+    tbl_sz = len(glyphs) * 12
+    data_base = hdr_sz + tbl_sz
+
+    for cp in glyphs:
+        gid = _cmap_lookup(data, cmap_off, cp)
+        adv = get_adv(gid) if gid else 500
+        g0 = get_loca(gid)
+        g1 = get_loca(gid + 1)
+        if g1 > g0 and glyf_off + g1 <= len(data):
+            contours = _decode_simple_glyf(data, glyf_off + g0, glyf_off + g1)
+            cmds, ncmds = _contours_to_cgi_cmds(contours, scale=scale)
+        else:
+            cmds, ncmds = b"", 0
+        off = data_base + len(cmd_blob)
+        cmd_blob += cmds
+        entries.append((cp, adv, ncmds, off))
+
+    # Classic serif kerning pairs (sorted by (lcp<<16)|rcp)
+    kern_pairs = sorted([
+        (ord('A'), ord('T'), -60),
+        (ord('A'), ord('V'), -75),
+        (ord('A'), ord('W'), -55),
+        (ord('A'), ord('Y'), -75),
+        (ord('F'), ord('a'), -30),
+        (ord('F'), ord('o'), -30),
+        (ord('P'), ord('A'), -50),
+        (ord('T'), ord('a'), -50),
+        (ord('T'), ord('e'), -45),
+        (ord('T'), ord('o'), -55),
+        (ord('T'), ord('r'), -35),
+        (ord('V'), ord('A'), -75),
+        (ord('V'), ord('o'), -45),
+        (ord('W'), ord('A'), -55),
+        (ord('W'), ord('e'), -35),
+        (ord('W'), ord('o'), -35),
+        (ord('Y'), ord('o'), -60),
+    ], key=lambda k: (k[0] << 16) | k[1])
+
+    kern_off = data_base + len(cmd_blob)
+    kern_blob = bytearray()
+    for lcp, rcp, val in kern_pairs:
+        kern_blob += struct.pack(">HHh", lcp, rcp, val)
+
+    hdr = struct.pack(">4sHhhHIHH", b"CGI2", out_upem, out_asc, out_desc,
+                      len(entries), kern_off, len(kern_pairs), 0)
+    tbl_blob = bytearray()
+    for cp, adv, ncmds, off in entries:
+        tbl_blob += struct.pack(">HhHHI", cp, adv, ncmds, 0, off)
+
+    os.makedirs(os.path.dirname(out_type_path), exist_ok=True)
+    with open(out_type_path, "wb") as f:
+        f.write(hdr + bytes(tbl_blob) + bytes(cmd_blob) + bytes(kern_blob))
+
+    # Write AmigaOS bullet.library-compatible .otag
+    OTAG_ID = 0x80001001
+    OT_INDIRECT = 0x00010000
+    OT_FILEIDENT = 0x80000100
+    OT_ENGINE = 0x80000101
+    OT_FAMILY = 0x80000102
+    OT_ISFIXED = 0x80000107
+
+    s_eng = b"bullet\x00"
+    s_fam = family.encode("latin1") + b"\x00"
+    s_ref = os.path.basename(out_type_path).encode("latin1") + b"\x00"
+    # Header (8) + 4 tags (32) + terminator (8) = 48 bytes
+    str_base = 48
+    off_eng = str_base
+    off_fam = off_eng + len(s_eng)
+    off_ref = off_fam + len(s_fam)
+    total_sz = off_ref + len(s_ref)
+    otag = bytearray()
+    otag += struct.pack(">II", OTAG_ID, total_sz)
+    otag += struct.pack(">II", OT_ENGINE | OT_INDIRECT, off_eng)
+    otag += struct.pack(">II", OT_FAMILY | OT_INDIRECT, off_fam)
+    otag += struct.pack(">II", OT_FILEIDENT | OT_INDIRECT, off_ref)
+    otag += struct.pack(">II", OT_ISFIXED, 0)
+    otag += struct.pack(">II", 0, 0)
+    otag += s_eng + s_fam + s_ref
+    with open(out_otag_path, "wb") as f:
+        f.write(bytes(otag))
+
+
+def build_fonts(font_dir):
+    os.makedirs(font_dir, exist_ok=True)
+    ttf_serif_src = "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf"
+    ttf_sans_src = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
+    otf_src = "/usr/share/fonts/opentype/tlwg/Loma.otf"
+
+    if os.path.exists(ttf_serif_src):
+        shutil.copy2(ttf_serif_src, os.path.join(font_dir, "LiberationSerif.ttf"))
+    if os.path.exists(ttf_sans_src):
+        shutil.copy2(ttf_sans_src, os.path.join(font_dir, "LiberationSans.ttf"))
+    if os.path.exists(otf_src):
+        shutil.copy2(otf_src, os.path.join(font_dir, "Loma.otf"))
+
+    if os.path.exists(ttf_serif_src):
+        make_intellifont_from_ttf(
+            ttf_serif_src,
+            os.path.join(font_dir, "SoftTimes.type"),
+            os.path.join(font_dir, "SoftTimes.otag"),
+            family="SoftTimes",
+        )
+
+    lic_text = (
+        "FinalWritter 1.0 Bundled Outline Fonts - License Notices\n"
+        "=========================================================\n\n"
+        "1. LiberationSerif.ttf & LiberationSans.ttf (TrueType)\n"
+        "   Also used as outline source for SoftTimes.type/.otag (Intellifont CGI2 v2).\n"
+        "   Copyright (c) 2012 Red Hat, Inc. / Ascender Corporation.\n"
+        "   Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).\n"
+        "   https://scripts.sil.org/OFL\n\n"
+        "2. Loma.otf (OpenType CFF)\n"
+        "   Copyright (c) Thai Linux Working Group (TLWG).\n"
+        "   Licensed under the GNU General Public License v2+ with Font Embedding Exception.\n"
+        "   Documents embedding or referencing this font are not restricted by the GPL.\n"
+    )
+    with open(os.path.join(font_dir, "FONTS_LICENSE.txt"), "w") as f:
+        f.write(lic_text)
+
+
+def write_swrt(path, attrs, styles, sections, graphics=(), setup=None, fonts=()):
     if setup is None:
         setup = (6120, 7920, 0, 1, 0, 0, 540, 540, 540, 540, 300, 300, 240, 1)
     chunks = bytearray()
@@ -346,6 +672,14 @@ def write_swrt(path, attrs, styles, sections, graphics=(), setup=None):
     pw, ph, land, cols, tp, fp, mt, mb, ml, mr, hh, fh, cg, fpn = setup
     docp = struct.pack(">iiBBBBiiiiiiii", pw, ph, land, cols, tp, fp, mt, mb, ml, mr, hh, fh, cg, fpn)
     chunks += iff_chunk(b"DOCP", docp)
+
+    if fonts:
+        fb = bytearray(struct.pack(">H", len(fonts)))
+        for fid, fkind, fname, fpath in fonts:
+            nb = fname.encode("latin1")[:47].ljust(48, b"\x00")
+            pb = fpath.encode("latin1")[:191].ljust(192, b"\x00")
+            fb += struct.pack(">BB", fid, fkind) + nb + pb
+        chunks += iff_chunk(b"FONT", bytes(fb))
 
     styl = bytearray(struct.pack(">H", len(styles)))
     for name, attr_b, pfmt_b in styles:
@@ -399,14 +733,27 @@ def main():
     sail_raw = make_sailboat_ilbm(os.path.join(root, "ClipArt", "Sailboat.iff"))
     make_boing_ilbm(os.path.join(root, "ClipArt", "AmigaCheck.iff"))
     make_dictionaries(os.path.join(root, "Dictionaries"))
+    build_fonts(os.path.join(root, "Fonts"))
+
+    # Portable FONT table (matched by name in fw_load_swrt regardless of scan order)
+    doc_fonts = [
+        (0, 0, "SoftSerif",        ""),
+        (1, 0, "SoftSans",         ""),
+        (2, 0, "Topaz",            ""),
+        (3, 0, "Courier",          ""),
+        (4, 1, "Liberation Sans",  "Fonts/LiberationSans.ttf"),
+        (5, 2, "Loma",             "Fonts/Loma.otf"),
+        (6, 3, "SoftTimes",        "Fonts/SoftTimes.otag"),
+        (7, 1, "Liberation Serif", "Fonts/LiberationSerif.ttf"),
+    ]
 
     attrs = [
-        pack_attr(0, 12, 0, 0, color_idx=0),  # 0: Body SoftSerif 12
-        pack_attr(1, 22, 0, 1, color_idx=1),  # 1: Headline SoftSans 22 Bold Blue
-        pack_attr(1, 14, 0, 3, color_idx=0),  # 2: Subhead SoftSans 14 Bold Italic
-        pack_attr(0, 12, 0, 1, color_idx=2),  # 3: Bold Red accent
-        pack_attr(0, 10, 0, 2, color_idx=6),  # 4: Header/Footer italic grey
-        pack_attr(0, 12, 0, 4, color_idx=1),  # 5: Underlined blue
+        pack_attr(6, 12, 0, 0, color_idx=0),  # 0: Body Intellifont SoftTimes 12
+        pack_attr(4, 22, 0, 1, color_idx=1),  # 1: Headline TTF Liberation Sans 22 Bold Blue
+        pack_attr(5, 14, 0, 3, color_idx=0),  # 2: Subhead OTF Loma 14 Bold Italic
+        pack_attr(7, 12, 0, 1, color_idx=2),  # 3: Bold Red accent TTF Liberation Serif
+        pack_attr(7, 10, 0, 2, color_idx=6),  # 4: Header/Footer italic grey TTF
+        pack_attr(7, 11, 0, 4, color_idx=1),  # 5: Underlined blue TTF Liberation Serif
     ]
     styles = default_styles()
 
@@ -416,13 +763,13 @@ def main():
               "SoftWood's classic Final Copy II. It combines window-attached menus and "
               "docked icon toolbars via toolbar.library v47 with full WYSIWYG page "
               "layout, rulers, styles, graphics, spell checking, and ARexx scripting.")
-    p_b2   = ("Key features include proportional SoftSerif and SoftSans typography, "
-              "four paragraph justifications, four line spacings, custom tab stops, "
-              "snaking columns, master pages, embedded IFF ILBM clip art, PostScript "
-              "Level 2 export, RTF output, and CSV mail merge.")
-    p_b3   = ("Try dragging the ruler markers, switching between Body, L-Master, and "
-              "R-Master views, inserting clip art from the ClipArt drawer, or running "
-              "the built-in Speller and Thesaurus from the Extras menu.")
+    p_b2   = ("Key features include anti-aliased TrueType, OpenType CFF, and "
+              "Intellifont typography with kerning, four justifications, custom tab "
+              "stops, snaking columns, master pages, embedded IFF ILBM clip art, "
+              "PostScript Level 2 export, RTF output, and CSV mail merge.")
+    p_b3   = ("Try dragging the ruler markers, opening Fonts from the Text menu, "
+              "inserting clip art from the ClipArt drawer, or running the built-in "
+              "Speller and Thesaurus from the Extras menu.")
     p_b4   = "Created: \x01DATE\x02  |  Time: \x01TIME\x02  |  Page \x01PAGE\x02"
 
     body = [
@@ -438,7 +785,7 @@ def main():
         (pack_pfmt(align=1, style_id=0), p_b4, [5] * len(p_b4)),
     ]
     hdr_txt = "FinalWritter 1.0  -  SoftWood Final Copy II Tribute"
-    ftr_txt = "AmigaOS 3.1+ MC68060 / toolbar.library v47       Page \x01PAGE\x02"
+    ftr_txt = "AmigaOS 3.1+ MC68060 / TTF + OTF + Intellifont       Page \x01PAGE\x02"
     header = [(pack_pfmt(align=1), hdr_txt, [4] * len(hdr_txt))]
     footer = [(pack_pfmt(align=1), ftr_txt, [4] * len(ftr_txt))]
     empty  = [(pack_pfmt(), "", [])]
@@ -449,7 +796,64 @@ def main():
         # Decorative blue horizontal rule beneath subhead
         (1, 0, 0, 0, 0, 2, 1, 7, 560, 1390, 5000, 0, 2, "", b""),
     ]
-    write_swrt(os.path.join(root, "Documents", "Welcome.fw"), attrs, styles, [body, empty, empty, header, footer], gfx)
+    write_swrt(os.path.join(root, "Documents", "Welcome.fw"), attrs, styles, [body, empty, empty, header, footer], gfx, fonts=doc_fonts)
+
+    # FontShowcase.fw - showcases TrueType, OpenType CFF, Intellifont, and Topaz side by side
+    fs_attrs = [
+        pack_attr(4, 24, 0, 1, color_idx=1),  # 0: TTF Sans 24 Bold Blue (title)
+        pack_attr(4, 10, 0, 2, color_idx=6),  # 1: TTF Sans 10 Italic Grey (label)
+        pack_attr(7, 17, 0, 0, color_idx=0),  # 2: TTF Serif 17 Regular
+        pack_attr(7, 12, 0, 1, color_idx=2),  # 3: TTF Serif 12 Bold Red
+        pack_attr(5, 17, 0, 0, color_idx=0),  # 4: OTF CFF Loma 17 Regular
+        pack_attr(5, 12, 0, 2, color_idx=3),  # 5: OTF CFF Loma 12 Italic Green
+        pack_attr(6, 17, 0, 0, color_idx=0),  # 6: Intellifont SoftTimes 17 Regular
+        pack_attr(6, 12, 0, 0, color_idx=4),  # 7: Intellifont SoftTimes 12 Purple
+        pack_attr(2, 11, 0, 0, color_idx=0),  # 8: Amiga Topaz 11 Bitmap
+        pack_attr(6, 17, 0, 1, color_idx=0),  # 9: Intellifont Kerning demo 17pt Bold
+        pack_attr(4, 12, 0, 4, color_idx=1),  # 10: TTF Sans 12 Underlined Blue
+        pack_attr(7, 10, 0, 2, color_idx=6),  # 11: Header/Footer italic grey TTF
+    ]
+    fs_header = [(pack_pfmt(align=1), hdr_txt, [11] * len(hdr_txt))]
+    fs_footer = [(pack_pfmt(align=1), ftr_txt, [11] * len(ftr_txt))]
+    fs_lines = [
+        (pack_pfmt(align=1, style_id=2), "Outline Font Showcase", 0),
+        (pack_pfmt(align=1, style_id=0), "TrueType (.ttf)  |  OpenType CFF (.otf)  |  Intellifont (.otag/.type)  |  Bitmap", 1),
+        (pack_pfmt(align=0, style_id=0), "", 1),
+        (pack_pfmt(align=0, style_id=0), "[TTF] TrueType: Liberation Serif (glyf + loca + kern)", 1),
+        (pack_pfmt(align=0, style_id=0), "The quick brown fox jumps over the lazy dog.", 2),
+        (pack_pfmt(align=0, style_id=0), "Smooth 4x4 supersampled anti-aliasing at 68060 speed!", 3),
+        (pack_pfmt(align=0, style_id=0), "", 1),
+        (pack_pfmt(align=0, style_id=0), "[OTF] OpenType CFF: Loma (Type 2 CharStrings)", 1),
+        (pack_pfmt(align=0, style_id=0), "Sphinx of black quartz, judge my vow. 0123456789", 4),
+        (pack_pfmt(align=0, style_id=0), "Cubic Bezier curves flattened cleanly with integer math.", 5),
+        (pack_pfmt(align=0, style_id=0), "", 1),
+        (pack_pfmt(align=0, style_id=0), "[IF] Compugraphic Intellifont: SoftTimes (CGI2 + .otag)", 1),
+        (pack_pfmt(align=0, style_id=0), "AmigaOS bullet.library v39+ ready outline typography.", 6),
+        (pack_pfmt(align=0, style_id=0), "Kerning: AVATAR  WAVE  To  Tr  Ta  We  Yo", 9),
+        (pack_pfmt(align=0, style_id=0), "Portable across Amiga 68060 and host preview builds.", 7),
+        (pack_pfmt(align=0, style_id=0), "", 1),
+        (pack_pfmt(align=0, style_id=0), "[BMP] Classic Amiga Bitmap Fallback: Topaz", 1),
+        (pack_pfmt(align=0, style_id=0), "Classic fixed-pitch Topaz 8x8 compatibility retained.", 8),
+        (pack_pfmt(align=0, style_id=0), "", 1),
+        (pack_pfmt(align=1, style_id=0), "Select Text -> Font Picker... or Open Font... to load any font.", 10),
+    ]
+    fs_body = [(pf, txt, [aid] * len(txt)) for pf, txt, aid in fs_lines]
+    # Compute exact divider rule Y positions from paragraph line heights (body_y=840, single=1.3*max_pt*10)
+    def _lh(aid, text):
+        pt = fs_attrs[aid][1] if text else 12
+        return pt * 13
+    y_acc = 840
+    fs_gfx = []
+    rule_idx = 0
+    for pf, txt, aid in fs_lines:
+        lh = _lh(aid, txt)
+        if txt == "" and rule_idx < 4:
+            r_col = 1 if rule_idx == 0 else 6
+            r_lw = 2 if rule_idx == 0 else 1
+            fs_gfx.append((1, 0, 0, 0, 0, r_lw, r_col, 7, 540, y_acc + lh // 2, 5040, 0, rule_idx + 1, "", b""))
+            rule_idx += 1
+        y_acc += lh
+    write_swrt(os.path.join(root, "Documents", "FontShowcase.fw"), fs_attrs, styles, [fs_body, empty, empty, fs_header, fs_footer], fs_gfx, fonts=doc_fonts)
 
     # BusinessLetter.fw
     bl_lines = [
@@ -465,7 +869,7 @@ def main():
         "The FinalWritter Team",
     ]
     bl_body = [(pack_pfmt(align=0), t, [0] * len(t)) for t in bl_lines]
-    write_swrt(os.path.join(root, "Documents", "BusinessLetter.fw"), attrs, styles, [bl_body, empty, empty, header, footer])
+    write_swrt(os.path.join(root, "Documents", "BusinessLetter.fw"), attrs, styles, [bl_body, empty, empty, header, footer], fonts=doc_fonts)
 
     # MailMergeTemplate.fw + Contacts.csv
     mm_lines = [
@@ -481,7 +885,7 @@ def main():
         "FinalWritter Mail Merge",
     ]
     mm_body = [(pack_pfmt(align=0), t, [0] * len(t)) for t in mm_lines]
-    write_swrt(os.path.join(root, "Documents", "MailMergeTemplate.fw"), attrs, styles, [mm_body, empty, empty, empty, empty])
+    write_swrt(os.path.join(root, "Documents", "MailMergeTemplate.fw"), attrs, styles, [mm_body, empty, empty, empty, empty], fonts=doc_fonts)
 
     with open(os.path.join(root, "Documents", "Contacts.csv"), "w") as f:
         f.write("Name,FirstName,City,Event,Model\n")
@@ -510,7 +914,7 @@ def main():
         f.write("# FinalWritter 1.0 Preferences\n")
         f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nMAKE_BACKUP=1\n")
         f.write("NO_ICON=0\nAUTO_SUGGEST=1\nHYPHEN_DEFAULT=0\nASCII_WRAP=72\n")
-        f.write("DOCDRAWER=Documents\nGFXDRAWER=ClipArt\nMACRODRAWER=ARexx\nFONTDRAWER=FONTS:\n")
+        f.write("DOCDRAWER=Documents\nGFXDRAWER=ClipArt\nMACRODRAWER=ARexx\nFONTDRAWER=Fonts\n")
 
     print(f"Generated FinalWritter support assets under {root}/")
 

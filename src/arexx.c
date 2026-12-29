@@ -118,13 +118,36 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
     if (fw_strcasecmp(cmd, "INSERTDATE") == 0) { fw_exec_command(app, FW_CMD_INSERT_DATE); return 0; }
     if (fw_strcasecmp(cmd, "INSERTTIME") == 0) { fw_exec_command(app, FW_CMD_INSERT_TIME); return 0; }
     if (fw_strcasecmp(cmd, "INSERTPAGEBREAK") == 0) { fw_exec_command(app, FW_CMD_INSERT_PB); return 0; }
-    if (fw_strcasecmp(cmd, "FONT") == 0) {
+    if (fw_strcasecmp(cmd, "OPENFONT") == 0) {
+        int fid;
         strip_quotes(arg);
-        if (fw_strcasecmp(arg, "SoftSerif") == 0 || fw_strcasecmp(arg, "Serif") == 0) fw_exec_command(app, FW_CMD_FONT_SERIF);
-        else if (fw_strcasecmp(arg, "SoftSans") == 0 || fw_strcasecmp(arg, "Sans") == 0) fw_exec_command(app, FW_CMD_FONT_SANS);
-        else if (fw_strcasecmp(arg, "Topaz") == 0) fw_exec_command(app, FW_CMD_FONT_TOPAZ);
-        else if (fw_strcasecmp(arg, "Courier") == 0) fw_exec_command(app, FW_CMD_FONT_COURIER);
-        else return 20;
+        if (!arg[0]) return 20;
+        fid = fw_fonts_open_file(arg);
+        if (fid < 0) {
+            if (reply && reply_cap) snprintf(reply, reply_cap, "Cannot open font: %s", arg);
+            return 10;
+        }
+        if (reply && reply_cap) snprintf(reply, reply_cap, "FONT %d %s", fid, fw_fonts_name(fid));
+        app->dirty_render = 1;
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "FONT") == 0) {
+        int fid = -1;
+        strip_quotes(arg);
+        if (fw_strcasecmp(arg, "SoftSerif") == 0 || fw_strcasecmp(arg, "Serif") == 0) fid = FW_FONT_SOFTSERIF;
+        else if (fw_strcasecmp(arg, "SoftSans") == 0 || fw_strcasecmp(arg, "Sans") == 0) fid = FW_FONT_SOFTSANS;
+        else if (fw_strcasecmp(arg, "Topaz") == 0) fid = FW_FONT_TOPAZ;
+        else if (fw_strcasecmp(arg, "Courier") == 0) fid = FW_FONT_COURIER;
+        else fid = fw_fonts_find_by_name(arg);
+        if (fid < 0) return 20;
+        {
+            FwTextAttr a;
+            memset(&a, 0, sizeof(a));
+            a.font_id = (uint8_t)fid;
+            fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT);
+            fw_layout_compute(&app->layout, &app->doc);
+            app->dirty_render = 1;
+        }
         return 0;
     }
     if (fw_strcasecmp(cmd, "FONTSIZE") == 0) {

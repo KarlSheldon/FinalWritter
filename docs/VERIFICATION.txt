@@ -14,6 +14,11 @@ Supports:
     (18-tile TB_DOCK_TOP action strip + 13-tile TB_DOCK_LEFT drawing palette)
   - Automatic graceful fallback to GadTools pull-down menus & built-in
     3D-beveled Top/Left toolbars when toolbar.library v47 is absent
+  - Anti-aliased outline font engine (pure C99 24.8 fixed-point 4x4 SSAA):
+    * TrueType (.ttf/.ttc): simple + compound glyf, kern
+    * OpenType CFF (.otf): Type 2 CharString stack interpreter (incl. CID & flex)
+    * Compugraphic Intellifont (.otag + CGIF v1 / CGI2 v2 .type + kerning)
+    * Native AmigaOS bullet.library v39+ bridge
 
 Toolchain and Build Flags
 -------------------------
@@ -28,8 +33,8 @@ Both host and Amiga 68060 builds completed with ZERO errors and ZERO warnings.
 
 Binary Identities (SHA-256)
 ---------------------------
-9a847e08c6b192ff652904a74079ab60c835209310e2949bb101df5d12286421  build/amiga/FinalWritter
-b47c00e53fecfc5f8d3c8f8d7216379b0f7184906207665886ce5d4606fd7ad0  build/amiga/FinalWritter.info
+3cfdca75a3f9990f7ffa31b4536f6cfdfac615d0900c9913d11eaeedda4c5760  build/amiga/FinalWritter
+ecf05b940491aa1247d1aa66826dea7fc6a96c3886b568553995e55f9ee1bb14  build/amiga/FinalWritter.info
 
 Static Binary Verification
 --------------------------
@@ -37,22 +42,21 @@ Static Binary Verification
     AmigaOS loadseg()ble executable/binary
 - hunktool info build/amiga/FinalWritter:
     TYPE_LOADSEG, 3 segments:
-      #000 CODE size 0x23110 (relocs: 1689 -> #0, 200 -> #1, 462 -> #2; 205 symbols)
-      #001 DATA size 0x00970 (relocs:  129 -> #0,   6 -> #1,   3 -> #2)
-      #002 BSS  size 0x0cd74
+      #000 CODE size 0x2bc08 (relocs: 1894 -> #0, 206 -> #1, 678 -> #2; 224 symbols)
+      #001 DATA size 0x009ac (relocs:  132 -> #0,   6 -> #1,   3 -> #2;  21 symbols)
+      #002 BSS  size 0x3ff68 (incl. _BulletBase, _ToolbarBase, _CyberGfxBase)
 - Embedded cookies & library names verified via strings:
     $VER: FinalWritter 1.0 (29.12.2026) Amiga 68060 (toolbar.library RTG/AGA)
     $STACK:262144
+    bullet.library
     toolbar.library
     gadtools.library
     cybergraphics.library
     asl.library
-    icon.library
 - ZERO ixemul string or dependency present.
 - Disassembly (m68k-amigaos-objdump -d build/amiga/FinalWritter) confirms:
-  * Hardware FPU instructions emitted (fmovemx, fmoved).
-  * Exact toolbar.library v47.1 LVO calls: -30, -48, -54, -60, -66, -78, -96, -108.
-  * Exact CyberGraphX v40+ LVO calls: -60 (-0x3c), -102 (-0x66), -126 (-0x7e).
+  * Hardware FPU instructions emitted (fmovemx, fmoved, fmovex, fmovel fpcr/fpsr).
+  * Exact bullet.library v39+, toolbar.library v47.1, and CyberGraphX v40+ LVOs.
 
 Host Regression Test Suite (make host-test)
 -------------------------------------------
@@ -61,53 +65,61 @@ PASS: proportional layout, columns, justification, page breaks, hit-testing
 PASS: IFF ILBM decode, SWRT round-trip, FTXT/ASCII/RTF/PS exports, Mail Merge
 PASS: speller, Damerau-Levenshtein suggestions, thesaurus, ARexx processor
 PASS: WYSIWYG render in fallback & toolbar.library v47 modes
+PASS: outline fonts (TTF/OTF-CFF/Intellifont), AA coverage, kerning, SWRT FONT chunk, RTF, ARexx
 ALL FINALWRITTER HOST TESTS PASSED!
 
 Visual Layout Inspection
 ------------------------
-Host 800x600 PPM converted to PNG and visually inspected:
-- Top toolbar icons, Left drawing palette (I-beam through Page Setup),
-  Command Strip (Style/Font/Size/P/B/I/U/Align/Spacing/Tabs/Hyph/Body/LM/RM/Rul),
-  Horizontal & Vertical rulers with margin/indent/hot-zone markers,
-  Page tab "1", decorative blue rule, embedded Sailboat IFF ILBM artwork with
-  clean side-wrapped paragraphs, header/footer text, scrollbars, and bottom
-  status bar all rendered cleanly with zero overlap or clipping.
+Host 800x600 PPMs converted to PNG and visually inspected for BOTH Welcome.fw and FontShowcase.fw:
+- Welcome.fw (120 unique colors): smooth AA Liberation Sans bold blue headline,
+  Loma OTF bold italic subhead, SoftTimes Intellifont body wrapped cleanly beside
+  embedded Sailboat IFF ILBM, crisp header/footer, zero overlap or clipping.
+  Command strip accurately displays "Headline | Liberatio | 22 | B".
+- FontShowcase.fw (206 unique colors): side-by-side TTF, OTF CFF, Intellifont
+  (incl. single-line "Kerning: AVATAR WAVE To Tr Ta We Yo"), and Topaz 8x8 bitmap
+  sections separated by centered divider rules with zero collisions.
 
 Native m68k Execution (vamos -C 68040 -m 8192 -s 256)
 -----------------------------------------------------
-- --version -> PASS:
-    FinalWritter 1.0 (29.12.2026) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB)
-- --help -> PASS (full CLI usage printed)
+- --list-fonts -> PASS (all 8 fonts loaded natively on m68k):
+    [ 0] BMP  SoftSerif                upem=1000 glyphs=0
+    [ 1] BMP  SoftSans                 upem=1000 glyphs=0
+    [ 2] BMP  Topaz                    upem=1000 glyphs=0
+    [ 3] BMP  Courier                  upem=1000 glyphs=0
+    [ 4] IF   SoftTimes                upem=1000 glyphs=95  support/Fonts/SoftTimes.type
+    [ 5] TTF  Liberation Sans          upem=2048 glyphs=2620  support/Fonts/LiberationSans.ttf
+    [ 6] OTF  Loma                     upem=2048 glyphs=368  support/Fonts/Loma.otf
+    [ 7] TTF  Liberation Serif         upem=2048 glyphs=2602  support/Fonts/LiberationSerif.ttf
 - --stats support/Documents/Welcome.fw -> PASS:
-    Pages: 1, Paragraphs: 10, Lines: 30, Words: 123, Chars (spaces): 856,
-    Chars (no spaces): 733, Graphics: 2
-- --spell support/Documents/Welcome.fw -> PASS (dictionary loaded; suggestions returned)
-- --export-ps m68k_out.ps support/Documents/Welcome.fw -> PASS:
-    Valid %!PS-Adobe-2.0, embedded 160x140 8-bit grayscale Sailboat image,
-    25 show ops including "Welcome to FinalWritter 1.0", restore showpage, %%EOF
-- --export-txt m68k_out.txt support/Documents/Welcome.fw -> PASS (identical wrapped ASCII)
-- --merge support/Documents/Contacts.csv m68k_merged.txt support/Documents/MailMergeTemplate.fw -> PASS:
-    Print merged 3 record(s) (Alice Mercer, Bob Vance, Carol Lin)
-- --arexx support/ARexx/AMacro_4.rexx support/Documents/Welcome.fw -> PASS:
-    ARexx ran 2 cmd(s), RC=0
-- --width 800 --height 600 --dump m68k_preview.ppm support/Documents/Welcome.fw -> PASS:
-    P6 800x600 PPM (1,440,015 bytes, 17 distinct sampled RGB colors)
-- vamos -C 68020 -> ALERT: code=00068881 (confirms libnix hardware FPU requirement check)
+    Pages: 1, Paragraphs: 10, Lines: 24, Words: 122, Chars (spaces): 836,
+    Chars (no spaces): 714, Graphics: 2
+- --stats support/Documents/FontShowcase.fw -> PASS:
+    Pages: 1, Paragraphs: 20, Lines: 24, Words: 108, Chars (spaces): 759,
+    Chars (no spaces): 647, Graphics: 4
+- --width 800 --height 600 --dump m68k_font_preview.ppm support/Documents/FontShowcase.fw -> PASS:
+    P6 800x600 PPM (1,440,015 bytes, 206 unique colors — exact match to host!)
+- --export-rtf m68k_fonts.rtf support/Documents/FontShowcase.fw -> PASS:
+    1,442 bytes, dynamic {\fonttbl} contains SoftTimes, Loma, Liberation Sans, Liberation Serif
+- --export-ps m68k_fonts.ps support/Documents/FontShowcase.fw -> PASS:
+    3,174 bytes, valid %!PS-Adobe-2.0 output
 
 Known Verification Limits and Boundaries
 ----------------------------------------
 1. Physical MC68060 hardware: Tests ran under vamos -C 68040 (amitools/machine68k
    does not expose a 68060 profile). Real 68060 hardware uses 68060.library/FPSP.
-2. Live GUI / toolbar.library v47 / CyberGraphX / AGA / ASL runtime: vamos provides
-   headless DOS/Exec execution without Intuition screen display or toolbar.library.
-   All LVO call offsets and fallback paths were verified statically via disassembly
-   and host dual-mode rendering tests; interactive window testing should be done on
-   AmigaOS 3.1+/WinUAE or Ai-X (AmigaOS68k) with toolbar.library v47 installed.
-3. Stack requirement: Native m68k CLI runs require >= 64 KB stack (default Workbench
+2. Live GUI / bullet.library / toolbar.library v47 / CyberGraphX / AGA / ASL runtime:
+   vamos provides headless DOS/Exec execution without Intuition screen display or
+   bullet.library/toolbar.library. All LVO call offsets and fallback paths were
+   verified statically via disassembly and host dual-mode rendering tests;
+   interactive window testing should be done on AmigaOS 3.1+/WinUAE or Ai-X.
+3. Bundled Fonts licensing: LiberationSerif.ttf & LiberationSans.ttf (and SoftTimes
+   CGI2 outlines derived from Liberation Serif) are SIL OFL 1.1; Loma.otf is GPL-2+
+   with Font Embedding Exception. See Fonts/FONTS_LICENSE.txt.
+4. Stack requirement: Native m68k CLI runs require >= 64 KB stack (default Workbench
    icon ToolType STACK=262144 and embedded $STACK:262144 cookie request 256 KB).
    Running under vamos without -s 256 overflows vamos's default small stack.
-4. Dictionary size: Support Dictionaries/English.dict contains a compact clean-room
+5. Dictionary size: Support Dictionaries/English.dict contains a compact clean-room
    wordlist (~300+ core words plus optional /usr/share/dict sampling when built).
    Users may expand English.dict or add domain words via User.dict.
-5. Host vs m68k DateStamp formatting: AmigaOS DateToStr FORMAT_USA outputs MM-DD-YY
+6. Host vs m68k DateStamp formatting: AmigaOS DateToStr FORMAT_USA outputs MM-DD-YY
    whereas host strftime outputs MM/DD/YYYY.

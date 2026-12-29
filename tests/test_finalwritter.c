@@ -203,6 +203,95 @@ static void test_render_dual_toolbar_modes(void)
     printf("PASS: WYSIWYG render in fallback & toolbar.library v47 modes\n");
 }
 
+static void test_outline_fonts(void)
+{
+    FwApp app;
+    FwDocument doc2;
+    FwTextAttr a;
+    FwGlyphBitmap gb;
+    FwFontInfo fi;
+    int id_serif, id_sans, id_otf, id_if;
+    int has_aa = 0, i;
+    int32_t kv;
+    char err[128] = "";
+    char rep[160] = "";
+    FILE *fp;
+    char rtf_buf[2048];
+    size_t n;
+
+    fw_app_init(&app);
+    id_serif = fw_fonts_open_file("support/Fonts/LiberationSerif.ttf");
+    id_sans  = fw_fonts_open_file("support/Fonts/LiberationSans.ttf");
+    id_otf   = fw_fonts_open_file("support/Fonts/Loma.otf");
+    id_if    = fw_fonts_open_file("support/Fonts/SoftTimes.otag");
+    assert(id_serif >= 4 && id_sans >= 4 && id_otf >= 4 && id_if >= 4);
+
+    assert(fw_fonts_get_info(id_serif, &fi) && fi.kind == FW_FONTTYPE_TRUETYPE && fi.num_glyphs > 100);
+    assert(fw_fonts_get_info(id_sans, &fi)  && fi.kind == FW_FONTTYPE_TRUETYPE && fi.num_glyphs > 100);
+    assert(fw_fonts_get_info(id_otf, &fi)   && fi.kind == FW_FONTTYPE_OPENTYPE && fi.num_glyphs > 50);
+    assert(fw_fonts_get_info(id_if, &fi)    && fi.kind == FW_FONTTYPE_INTELLIFONT && fi.num_glyphs >= 95);
+
+    /* Render glyphs & verify anti-aliased intermediate coverage values */
+    fw_default_attr(&a);
+    a.size_pt = 24;
+    a.font_id = (uint8_t)id_serif;
+    assert(fw_fonts_render_glyph(&a, 'A', 100, &gb) && gb.alpha && gb.width > 4 && gb.height > 4);
+    for (i = 0; i < gb.width * gb.height; i++) {
+        if (gb.alpha[i] > 0 && gb.alpha[i] < 255) { has_aa = 1; break; }
+    }
+    assert(has_aa);
+
+    has_aa = 0;
+    a.font_id = (uint8_t)id_otf;
+    assert(fw_fonts_render_glyph(&a, 'S', 100, &gb) && gb.alpha && gb.width > 4 && gb.height > 4);
+    for (i = 0; i < gb.width * gb.height; i++) {
+        if (gb.alpha[i] > 0 && gb.alpha[i] < 255) { has_aa = 1; break; }
+    }
+    assert(has_aa);
+
+    has_aa = 0;
+    a.font_id = (uint8_t)id_if;
+    assert(fw_fonts_render_glyph(&a, 'A', 100, &gb) && gb.alpha && gb.width > 4 && gb.height > 4);
+    for (i = 0; i < gb.width * gb.height; i++) {
+        if (gb.alpha[i] > 0 && gb.alpha[i] < 255) { has_aa = 1; break; }
+    }
+    assert(has_aa);
+
+    /* Verify Intellifont pair kerning on ('A','V') */
+    kv = fw_fonts_kern_dp(&a, 'A', 'V');
+    assert(kv < 0);
+
+    /* Load FontShowcase.fw, round-trip SWRT FONT chunk, check RTF fonttbl */
+    assert(fw_load_swrt(&app.doc, "support/Documents/FontShowcase.fw", err, sizeof(err)));
+    assert(fw_save_swrt(&app.doc, "/tmp/fw_test_fonts.fw", NULL, err, sizeof(err)));
+    fw_doc_init(&doc2);
+    assert(fw_load_swrt(&doc2, "/tmp/fw_test_fonts.fw", err, sizeof(err)));
+    assert(doc2.secs[FW_SEC_BODY].count == app.doc.secs[FW_SEC_BODY].count);
+    assert(fw_export_rtf(&app.doc, "/tmp/fw_test_fonts.rtf", err, sizeof(err)));
+    fp = fopen("/tmp/fw_test_fonts.rtf", "r");
+    assert(fp != NULL);
+    n = fread(rtf_buf, 1, sizeof(rtf_buf) - 1, fp);
+    rtf_buf[n] = '\0';
+    fclose(fp);
+    assert(strstr(rtf_buf, "SoftTimes") != NULL);
+    assert(strstr(rtf_buf, "Loma") != NULL);
+    assert(strstr(rtf_buf, "Liberation Serif") != NULL);
+    fw_doc_free(&doc2);
+
+    /* ARexx OPENFONT & FONT */
+    assert(fw_arexx_exec(&app, "OPENFONT \"support/Fonts/LiberationSerif.ttf\"", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "FONT \"SoftTimes\"", rep, sizeof(rep)) == 0);
+    assert(fw_fonts_is_outline((int)app.doc.cur_attr.font_id));
+
+    /* Render FontShowcase.fw to check no crashes & valid framebuffer */
+    app.win_w = 800; app.win_h = 600;
+    fw_render(&app);
+    assert(app.fb != NULL);
+
+    fw_app_free(&app);
+    printf("PASS: outline fonts (TTF/OTF-CFF/Intellifont), AA coverage, kerning, SWRT FONT chunk, RTF, ARexx\n");
+}
+
 int main(void)
 {
     test_doc_editing_and_undo();
@@ -210,6 +299,7 @@ int main(void)
     test_ilbm_and_formats();
     test_spell_thesaurus_arexx();
     test_render_dual_toolbar_modes();
+    test_outline_fonts();
     printf("ALL FINALWRITTER HOST TESTS PASSED!\n");
     return 0;
 }

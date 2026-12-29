@@ -37,11 +37,13 @@ and Ruler toggle (None / Top / Top+Side).
 @endnode
 
 @node "Formats" "File Formats & Printing"
-  * IFF FORM SWRT (.fw)   : Native big-endian document format
+  * IFF FORM SWRT (.fw)   : Native big-endian format (incl. FONT chunk)
+  * Fonts                 : TrueType (.ttf/.ttc), OpenType CFF (.otf),
+                            Intellifont (.otag/.type + bullet.library v39+)
   * IFF FORM ILBM (.iff)  : Embedded planar/ByteRun1/24-bit graphics
   * IFF FORM FTXT (.ftxt) : Amiga formatted text exchange
   * Plain ASCII (.txt)    : Configurable word-wrap export
-  * RTF (.rtf)            : Rich Text Format export
+  * RTF (.rtf)            : Dynamic font table export
   * PostScript Level 2    : Fonts, vector shapes & grayscale ILBM
   * CSV Print Merge       : Form letters from CSV data files
 @endnode
@@ -52,9 +54,9 @@ or from CLI via: FinalWritter --arexx ARexx/AMacro_3.rexx doc.fw
 
 Supported commands:
   NEW, OPEN, SAVE, SAVEAS, EXPORTASCII, EXPORTPS, EXPORTRTF, PRINT,
-  TYPE, NEWLINE, DELETE, CUT, COPY, PASTE, SELECTALL, FONT, FONTSIZE,
-  STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT, GOTOPAGE,
-  VIEW, STATISTICS, SPELLCHECK, QUIT.
+  TYPE, NEWLINE, DELETE, CUT, COPY, PASTE, SELECTALL, OPENFONT, FONT,
+  FONTSIZE, STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT,
+  GOTOPAGE, VIEW, STATISTICS, SPELLCHECK, QUIT.
 @endnode
 
 @node "Keys" "Cursor & Keyboard Shortcuts"
@@ -63,7 +65,7 @@ Right-Amiga shortcuts:
   X=Cut  C=Copy  V=Paste A=Sel All  B=Bold   I=Italic U=Under
   F=Find R=Replace L=PageBreak G=GoToPage J=Front K=Back
   0=Copy Ruler  1=Paste Ruler  3=Date  5=Time  7=Page#
-  [=Speller     ]=Thesaurus
+  ==Open Font   [=Speller      ]=Thesaurus
 
 Cursor movement:
   Arrows, Ctrl+Left/Right (word), Alt+Left/Right (sentence),
@@ -73,10 +75,11 @@ Cursor movement:
 
 @node "CLI" "CLI Options & ToolTypes"
   -WB | -CL | -CN | --rtg | --aga | --width N | --height N | --no-toolbar
-  --dump out.ppm | --stats | --spell | --export-ps | --export-txt
-  --export-rtf | --export-ftxt | --merge csv out | --arexx script
+  --font path | --list-fonts | --dump out.ppm | --stats | --spell
+  --export-ps | --export-txt | --export-rtf | --export-ftxt
+  --merge csv out | --arexx script
 
 Workbench ToolTypes:
   SCREEN, WIDTH, HEIGHT, TOOLBAR, WINMENU, DOCDRAWER, GFXDRAWER,
-  MACRODRAWER, FONTDRAWER, MAKEBACKUP, STACK=262144.
+  MACRODRAWER, FONTDRAWER=Fonts, MAKEBACKUP, STACK=262144.
 @endnode

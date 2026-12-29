@@ -25,6 +25,8 @@ static void print_help(void)
     printf("  --export-ftxt <out> Export document to Amiga IFF FTXT\n");
     printf("  --merge <csv> <out> Perform Print Merge with CSV data file\n");
     printf("  --arexx <script>    Execute ARexx macro script\n");
+    printf("  --font <path>       Load TrueType/OpenType/Intellifont file (up to 8x)\n");
+    printf("  --list-fonts        List loaded bitmap and outline fonts and exit\n");
     printf("  --version           Show version and target info\n");
     printf("  --help              Show this help message\n");
 }
@@ -65,6 +67,14 @@ int main(int argc, char **argv)
                 app.opts.merge_out = argv[++i];
             }
             else if (strcmp(a, "--arexx") == 0 && i + 1 < argc) app.opts.arexx_script = argv[++i];
+            else if (strcmp(a, "--font") == 0 && i + 1 < argc) {
+                if (app.opts.extra_font_count < 8) {
+                    app.opts.extra_fonts[app.opts.extra_font_count++] = argv[++i];
+                } else {
+                    i++;
+                }
+            }
+            else if (strcmp(a, "--list-fonts") == 0) app.opts.batch_list_fonts = 1;
             else if (strcmp(a, "--version") == 0) app.opts.batch_version = 1;
             else if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) app.opts.batch_help = 1;
             else if (a[0] != '-') app.opts.input_file = a;
@@ -72,13 +82,38 @@ int main(int argc, char **argv)
     }
 
     if (app.opts.batch_version) {
-        printf("FinalWritter %s (%s) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB)\n",
+        printf("FinalWritter %s (%s) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB / TTF-OTF-IF)\n",
                FW_VERSION, FW_DATE);
         fw_app_free(&app);
         return 0;
     }
     if (app.opts.batch_help) {
         print_help();
+        fw_app_free(&app);
+        return 0;
+    }
+
+    /* Rescan configured font drawer and load any explicit --font arguments */
+    if (app.prefs.font_drawer[0]) fw_fonts_scan_dir(app.prefs.font_drawer);
+    for (i = 0; i < app.opts.extra_font_count; i++) {
+        int fid = fw_fonts_open_file(app.opts.extra_fonts[i]);
+        if (fid < 0) {
+            fprintf(stderr, "FinalWritter: failed to load font '%s'\n", app.opts.extra_fonts[i]);
+        }
+    }
+
+    if (app.opts.batch_list_fonts) {
+        int fc = fw_fonts_count();
+        printf("Loaded fonts (%d):\n", fc);
+        for (i = 0; i < fc; i++) {
+            FwFontInfo info;
+            if (fw_fonts_get_info(i, &info)) {
+                printf("  [%2d] %-4s %-24s upem=%d glyphs=%d%s%s\n",
+                       info.id, fw_fonts_kind_tag(info.kind), info.name,
+                       info.upem, info.num_glyphs,
+                       info.path[0] ? "  " : "", info.path);
+            }
+        }
         fw_app_free(&app);
         return 0;
     }

@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "outline_font.h"
 
 #define FW_APP_NAME  "FinalWritter"
 #define FW_VERSION   "1.0"
@@ -158,7 +159,9 @@ enum {
     FW_DLG_HELP,
     FW_DLG_GOTO,
     FW_DLG_MERGE_FIELD,
-    FW_DLG_GFX_SETTINGS
+    FW_DLG_GFX_SETTINGS,
+    FW_DLG_FILE_FONT,
+    FW_DLG_FONT_PICKER
 };
 
 /* Unified Command IDs (1:1 with menus, toolbar.library tiles, keys & ARexx) */
@@ -265,6 +268,8 @@ enum {
     FW_CMD_HYPHEN_TOGGLE,
     FW_CMD_TYPE_SPECS,
     FW_CMD_PARAGRAPH,
+    FW_CMD_FONT_OPEN,
+    FW_CMD_FONT_PICKER,
 
     /* Graphics menu (500..529) */
     FW_CMD_TOOL_TEXT = 501,
@@ -304,7 +309,10 @@ enum {
     FW_CMD_AREXX_M2,
     FW_CMD_AREXX_M3,
     FW_CMD_AREXX_M4,
-    FW_CMD_AREXX_M5
+    FW_CMD_AREXX_M5,
+
+    /* Dynamic loaded font selection (850..881) */
+    FW_CMD_SELECT_FONT_0 = 850
 };
 
 /* Cursor navigation kinds (Final Copy II Appendix A) */
@@ -554,6 +562,9 @@ typedef struct FwOptions {
     int  batch_spell;
     int  batch_help;
     int  batch_version;
+    int  batch_list_fonts;
+    const char *extra_fonts[8];
+    int  extra_font_count;
     const char *input_file;
     const char *dump_ppm;
     const char *export_ps;

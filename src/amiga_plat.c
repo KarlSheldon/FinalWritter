@@ -95,6 +95,9 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Cycle Rulers",    0,           0, 0, (APTR)FW_CMD_CYCLE_RULER },
 
     { NM_TITLE, (STRPTR)"Text", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Open Font...",    (STRPTR)"=", 0, 0, (APTR)FW_CMD_FONT_OPEN },
+    { NM_ITEM,  (STRPTR)"Font Picker...",  0,           0, 0, (APTR)FW_CMD_FONT_PICKER },
+    { NM_ITEM,  NM_BARLABEL,               0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"SoftSerif",       0,           0, 0, (APTR)FW_CMD_FONT_SERIF },
     { NM_ITEM,  (STRPTR)"SoftSans",        0,           0, 0, (APTR)FW_CMD_FONT_SANS },
     { NM_ITEM,  (STRPTR)"Topaz",           0,           0, 0, (APTR)FW_CMD_FONT_TOPAZ },

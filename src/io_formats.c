@@ -68,7 +68,7 @@ static void write_attr(FwBuf *b, const FwTextAttr *a)
 static void read_attr(const uint8_t *p, FwTextAttr *a)
 {
     memset(a, 0, sizeof(*a));
-    a->font_id     = p[0] < FW_FONT_COUNT ? p[0] : 0;
+    a->font_id     = p[0] < FW_MAX_FONTS ? p[0] : 0;
     a->size_pt     = (p[1] >= 6 && p[1] <= 96) ? p[1] : 12;
     a->leading_pt  = p[2];
     a->style_flags = p[3];
@@ -168,6 +168,29 @@ int fw_save_swrt(FwDocument *doc, const char *path, const FwPrefs *prefs, char *
     buf_be32s(&b, doc->setup.col_gap);
     buf_be32s(&b, doc->setup.first_page_num);
     buf_chunk_end(&b, c_off);
+
+    /* FONT (embedded font table for portable TrueType/OpenType/Intellifont references) */
+    {
+        int fcnt = fw_fonts_count();
+        if (fcnt > FW_MAX_FONTS) fcnt = FW_MAX_FONTS;
+        buf_chunk_hdr(&b, "FONT", &c_off);
+        buf_be16(&b, (uint16_t)fcnt);
+        for (i = 0; i < fcnt; i++) {
+            FwFontInfo fi;
+            uint8_t nbuf[48], pbuf[192];
+            memset(&fi, 0, sizeof(fi));
+            memset(nbuf, 0, sizeof(nbuf));
+            memset(pbuf, 0, sizeof(pbuf));
+            fw_fonts_get_info(i, &fi);
+            fw_strlcpy((char *)nbuf, fi.name, sizeof(nbuf));
+            fw_strlcpy((char *)pbuf, fi.path, sizeof(pbuf));
+            buf_u8(&b, (uint8_t)fi.id);
+            buf_u8(&b, (uint8_t)fi.kind);
+            buf_bytes(&b, nbuf, 48);
+            buf_bytes(&b, pbuf, 192);
+        }
+        buf_chunk_end(&b, c_off);
+    }
 
     /* STYL */
     buf_chunk_hdr(&b, "STYL", &c_off);
@@ -269,6 +292,12 @@ int fw_load_swrt(FwDocument *doc, const char *path, char *err, size_t errcap)
     uint8_t *buf;
     uint32_t form_len, pos;
     int saw_sect = 0;
+    uint8_t font_remap[FW_MAX_FONTS];
+    int has_font_remap = 0;
+    {
+        int fi;
+        for (fi = 0; fi < FW_MAX_FONTS; fi++) font_remap[fi] = (uint8_t)(fi < FW_FONT_COUNT ? fi : 0);
+    }
 
     fp = fopen(path, "rb");
     if (!fp) {
@@ -322,6 +351,37 @@ int fw_load_swrt(FwDocument *doc, const char *path, char *err, size_t errcap)
             doc->setup.footer_h       = fw_read_be32s(c + 32);
             doc->setup.col_gap        = fw_read_be32s(c + 36);
             doc->setup.first_page_num = fw_read_be32s(c + 40);
+        } else if (memcmp(id, "FONT", 4) == 0 && clen >= 2) {
+            int cnt = (int)fw_read_be16(c);
+            size_t off = 2;
+            int i;
+            has_font_remap = 1;
+            if (cnt > FW_MAX_FONTS) cnt = FW_MAX_FONTS;
+            for (i = 0; i < cnt && off + 242 <= clen; i++) {
+                uint8_t fid = c[off];
+                uint8_t kind = c[off + 1];
+                char fname[48];
+                char fpath[192];
+                int resolved = -1;
+                memcpy(fname, c + off + 2, 47); fname[47] = '\0';
+                memcpy(fpath, c + off + 50, 191); fpath[191] = '\0';
+                off += 242;
+                (void)kind;
+                if (fid >= FW_MAX_FONTS) continue;
+                if (fid < FW_FONT_COUNT && fw_strcasecmp(fname, fw_fonts_name(fid)) == 0) {
+                    resolved = (int)fid;
+                } else {
+                    resolved = fw_fonts_find_by_name(fname);
+                    if (resolved < 0 && fpath[0]) {
+                        resolved = fw_fonts_open_file(fpath);
+                    }
+                    if (resolved < 0 && fid < FW_FONT_COUNT) {
+                        resolved = (int)fid;
+                    }
+                    if (resolved < 0) resolved = 0;
+                }
+                font_remap[fid] = (uint8_t)resolved;
+            }
         } else if (memcmp(id, "STYL", 4) == 0 && clen >= 2) {
             int cnt = (int)fw_read_be16(c);
             size_t off = 2;
@@ -336,6 +396,11 @@ int fw_load_swrt(FwDocument *doc, const char *path, char *err, size_t errcap)
                 st->name[31] = '\0';
                 off += 32;
                 read_attr(c + off, &st->attr);
+                if (has_font_remap && st->attr.font_id < FW_MAX_FONTS) {
+                    st->attr.font_id = font_remap[st->attr.font_id];
+                } else if (st->attr.font_id >= fw_fonts_count()) {
+                    st->attr.font_id = 0;
+                }
                 off += 10;
                 if (!read_pfmt(c + off, clen - off, &st->fmt, &used)) break;
                 off += used;
@@ -348,7 +413,13 @@ int fw_load_swrt(FwDocument *doc, const char *path, char *err, size_t errcap)
             if (cnt > FW_MAX_ATTRS) cnt = FW_MAX_ATTRS;
             doc->attrs.count = 0;
             for (i = 0; i < cnt && off + 10 <= clen; i++) {
-                read_attr(c + off, &doc->attrs.items[doc->attrs.count++]);
+                FwTextAttr *da = &doc->attrs.items[doc->attrs.count++];
+                read_attr(c + off, da);
+                if (has_font_remap && da->font_id < FW_MAX_FONTS) {
+                    da->font_id = font_remap[da->font_id];
+                } else if (da->font_id >= fw_fonts_count()) {
+                    da->font_id = 0;
+                }
                 off += 10;
             }
             if (doc->attrs.count == 0) {
@@ -436,6 +507,10 @@ int fw_load_swrt(FwDocument *doc, const char *path, char *err, size_t errcap)
     doc->cur_col = 0;
     doc->sel_active = 0;
     doc->selected_gfx = -1;
+    if (doc->secs[FW_SEC_BODY].count > 0 && doc->secs[FW_SEC_BODY].paras[0].len > 0) {
+        uint8_t aid = doc->secs[FW_SEC_BODY].paras[0].attr_ids[0];
+        if ((int)aid < doc->attrs.count) doc->cur_attr = doc->attrs.items[aid];
+    }
     fw_strlcpy(doc->filename, path, sizeof(doc->filename));
     doc->modified = 0;
     return 1;
@@ -613,9 +688,20 @@ int fw_export_rtf(const FwDocument *doc, const char *path, char *err, size_t err
         if (err && errcap) snprintf(err, errcap, "Cannot write %s", path);
         return 0;
     }
-    fprintf(fp, "{\\rtf1\\ansi\\deff0{\\fonttbl"
-                "{\\f0\\froman Times;}{\\f1\\fswiss Helvetica;}"
-                "{\\f2\\fmodern Topaz;}{\\f3\\fmodern Courier;}}\n");
+    {
+        int fi, fcnt = fw_fonts_count();
+        fprintf(fp, "{\\rtf1\\ansi\\deff0{\\fonttbl");
+        for (fi = 0; fi < fcnt; fi++) {
+            FwFontInfo info;
+            const char *fam = "\\froman";
+            const char *nm = fw_fonts_name(fi);
+            if (fw_fonts_get_info(fi, &info) && info.is_fixed) fam = "\\fmodern";
+            else if (strstr(nm, "Sans") || strstr(nm, "sans") || strstr(nm, "Helv") || strstr(nm, "Loma")) fam = "\\fswiss";
+            else if (strstr(nm, "Mono") || strstr(nm, "Courier") || strstr(nm, "Topaz")) fam = "\\fmodern";
+            fprintf(fp, "{\\f%d%s %s;}", fi, fam, nm);
+        }
+        fprintf(fp, "}\n");
+    }
     for (p = 0; p < sec->count; p++) {
         const FwParagraph *par = &sec->paras[p];
         int i = 0;
@@ -671,13 +757,14 @@ static const char *ps_font_for(int font_id, uint8_t flags)
 {
     int b = (flags & FW_STYLE_BOLD) != 0;
     int i = (flags & FW_STYLE_ITALIC) != 0;
-    if (font_id == FW_FONT_SOFTSANS) {
+    const char *nm = fw_fonts_name(font_id);
+    if (nm && (strstr(nm, "Sans") || strstr(nm, "sans") || strstr(nm, "Helvetica") || strstr(nm, "Loma"))) {
         if (b && i) return "Helvetica-BoldOblique";
         if (b) return "Helvetica-Bold";
         if (i) return "Helvetica-Oblique";
         return "Helvetica";
     }
-    if (font_id == FW_FONT_COURIER || font_id == FW_FONT_TOPAZ) {
+    if (nm && (strstr(nm, "Mono") || strstr(nm, "Courier") || strstr(nm, "Topaz"))) {
         if (b && i) return "Courier-BoldOblique";
         if (b) return "Courier-Bold";
         if (i) return "Courier-Oblique";

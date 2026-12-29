@@ -270,6 +270,25 @@ static inline void put_px(FwApp *app, int x, int y, uint32_t col)
     }
 }
 
+static inline void blend_px(FwApp *app, int x, int y, uint32_t ink_argb, uint8_t alpha)
+{
+    if (alpha == 0) return;
+    if (x < g_clip.x0 || x >= g_clip.x1 || y < g_clip.y0 || y >= g_clip.y1) return;
+    if (alpha == 255) {
+        app->fb[(size_t)y * (size_t)app->win_w + (size_t)x] = ink_argb;
+        return;
+    }
+    {
+        uint32_t *dstp = &app->fb[(size_t)y * (size_t)app->win_w + (size_t)x];
+        uint32_t dst = *dstp;
+        uint32_t inv = 255U - (uint32_t)alpha;
+        uint32_t r = (((ink_argb >> 16) & 0xFFU) * alpha + ((dst >> 16) & 0xFFU) * inv + 127U) / 255U;
+        uint32_t g = (((ink_argb >> 8)  & 0xFFU) * alpha + ((dst >> 8)  & 0xFFU) * inv + 127U) / 255U;
+        uint32_t b = ((ink_argb         & 0xFFU) * alpha + (dst         & 0xFFU) * inv + 127U) / 255U;
+        *dstp = 0xFF000000U | (r << 16) | (g << 8) | b;
+    }
+}
+
 static void fill_rect(FwApp *app, int x, int y, int w, int h, uint32_t col)
 {
     int x0 = x < g_clip.x0 ? g_clip.x0 : x;
@@ -376,14 +395,51 @@ static void draw_text_ui(FwApp *app, int ox, int oy, const char *s, uint32_t col
 
 static int draw_styled_char(FwApp *app, int x, int baseline_y, char ch, const FwTextAttr *a, int zoom_pct)
 {
-    int pt = (a->size_pt >= 6 && a->size_pt <= 96) ? (int)a->size_pt : 12;
-    int px_h = (pt * zoom_pct) / 100;
-    int wp = a->width_pct ? a->width_pct : 100;
-    int adv_em = fw_glyph_adv_em100((int)a->font_id, (unsigned char)ch);
-    int px_w, adv_px, top_y, r, c, oy, ox;
-    const uint8_t *g;
     uint32_t col = fw_color_argb(a->color_idx);
-    int shear_pct = (a->style_flags & FW_STYLE_ITALIC) ? (a->oblique_pct ? a->oblique_pct : 15) : 0;
+
+    if (fw_fonts_is_outline((int)a->font_id)) {
+        FwGlyphBitmap gb;
+        int pt = (a->size_pt >= 6 && a->size_pt <= 96) ? (int)a->size_pt : 12;
+        int px_h = (pt * zoom_pct) / 100;
+        int by = baseline_y;
+        int gy, gx;
+        if (px_h < 6) px_h = 6;
+        if (a->position == FW_POS_SUPER) { by -= (px_h * 4) / 10; px_h = (px_h * 7) / 10; }
+        else if (a->position == FW_POS_SUB) { by += (px_h * 2) / 10; px_h = (px_h * 7) / 10; }
+        if (fw_fonts_render_glyph(a, ch, zoom_pct, &gb)) {
+            int adv_px = gb.advance_x > 0 ? gb.advance_x : 2;
+            if (gb.alpha && gb.width > 0 && gb.height > 0) {
+                int ox0 = x + gb.left;
+                int oy0 = by - gb.top;
+                for (gy = 0; gy < gb.height; gy++) {
+                    const uint8_t *src = gb.alpha + (size_t)gy * (size_t)gb.width;
+                    for (gx = 0; gx < gb.width; gx++) {
+                        if (src[gx]) blend_px(app, ox0 + gx, oy0 + gy, col, src[gx]);
+                    }
+                }
+            }
+            if (a->style_flags & FW_STYLE_UNDERLINE) {
+                fill_rect(app, x, by + 1, adv_px, 1, col);
+            }
+            if (a->style_flags & FW_STYLE_DBLUNDER) {
+                fill_rect(app, x, by + 1, adv_px, 1, col);
+                fill_rect(app, x, by + 3, adv_px, 1, col);
+            }
+            if (a->style_flags & FW_STYLE_STRIKE) {
+                fill_rect(app, x, by - (px_h * 3) / 10, adv_px, 1, col);
+            }
+            return adv_px;
+        }
+    }
+
+    {
+        int pt = (a->size_pt >= 6 && a->size_pt <= 96) ? (int)a->size_pt : 12;
+        int px_h = (pt * zoom_pct) / 100;
+        int wp = a->width_pct ? a->width_pct : 100;
+        int adv_em = fw_glyph_adv_em100((int)a->font_id, (unsigned char)ch);
+        int px_w, adv_px, top_y, r, c, oy, ox;
+        const uint8_t *g;
+        int shear_pct = (a->style_flags & FW_STYLE_ITALIC) ? (a->oblique_pct ? a->oblique_pct : 15) : 0;
 
     if (px_h < 6) px_h = 6;
     if (a->position == FW_POS_SUPER) {
@@ -432,6 +488,7 @@ static int draw_styled_char(FwApp *app, int x, int baseline_y, char ch, const Fw
         fill_rect(app, x, top_y + px_h / 2, adv_px, 1, col);
     }
     return adv_px;
+    }
 }
 
 static void add_hit(FwApp *app, int x, int y, int w, int h, int kind, int param)
@@ -450,6 +507,8 @@ void fw_app_init(FwApp *app)
 {
     memset(app, 0, sizeof(*app));
     fw_default_prefs(&app->prefs);
+    fw_fonts_init();
+    fw_fonts_scan_defaults(app->prefs.font_drawer);
     fw_doc_init(&app->doc);
     fw_layout_init(&app->layout);
     fw_spell_init(&app->dict);
@@ -469,6 +528,7 @@ void fw_app_free(FwApp *app)
     fw_doc_free(&app->doc);
     fw_layout_free(&app->layout);
     fw_spell_free(&app->dict);
+    fw_fonts_shutdown();
     free(app->fb);
     app->fb = NULL;
     app->fb_cap = 0;
@@ -872,48 +932,59 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
 
         /* Draw characters with selection highlight */
         c = ln->start_col;
-        while (c < ln->end_col) {
-            const FwTextAttr *a = &doc->attrs.items[par->attr_ids[c]];
-            int in_sel = 0;
-            if (has_sel) {
-                if (ln->para_idx > sel_p0 && ln->para_idx < sel_p1) in_sel = 1;
-                else if (ln->para_idx == sel_p0 && ln->para_idx == sel_p1) in_sel = (c >= sel_c0 && c < sel_c1);
-                else if (ln->para_idx == sel_p0) in_sel = (c >= sel_c0);
-                else if (ln->para_idx == sel_p1) in_sel = (c < sel_c1);
-            }
-            if (par->text[c] == FW_FIELD_START) {
-                char exp[96];
-                int j = c + 1;
-                const char *ep;
-                while (j < ln->end_col && par->text[j] != FW_FIELD_END) j++;
-                if (j < ln->end_col) j++;
-                fw_doc_expand_text(doc, pg + doc->setup.first_page_num, par->text + c, j - c, exp, sizeof(exp));
-                for (ep = exp; *ep; ep++) {
-                    int adv = draw_styled_char(app, sx, sy, *ep, a, z);
-                    sx += adv;
+        {
+            char prev_ch = 0;
+            while (c < ln->end_col) {
+                const FwTextAttr *a = &doc->attrs.items[par->attr_ids[c]];
+                int in_sel = 0;
+                if (has_sel) {
+                    if (ln->para_idx > sel_p0 && ln->para_idx < sel_p1) in_sel = 1;
+                    else if (ln->para_idx == sel_p0 && ln->para_idx == sel_p1) in_sel = (c >= sel_c0 && c < sel_c1);
+                    else if (ln->para_idx == sel_p0) in_sel = (c >= sel_c0);
+                    else if (ln->para_idx == sel_p1) in_sel = (c < sel_c1);
                 }
-                c = j;
-            } else if (par->text[c] == '\t') {
-                int step = (36 * z) / 100;
-                sx = ((sx - page_x) / (step > 4 ? step : 4) + 1) * (step > 4 ? step : 4) + page_x;
-                c++;
-            } else {
-                int adv_px;
-                int32_t adv_dp = fw_measure_char_dp(a, par->text[c]);
-                int next_px;
-                if (par->text[c] == ' ' && ln->space_count > 0 && ln->extra_space_dp > 0) {
-                    adv_dp += ln->extra_space_dp / ln->space_count;
+                if (par->text[c] == FW_FIELD_START) {
+                    char exp[96];
+                    int j = c + 1;
+                    const char *ep;
+                    while (j < ln->end_col && par->text[j] != FW_FIELD_END) j++;
+                    if (j < ln->end_col) j++;
+                    fw_doc_expand_text(doc, pg + doc->setup.first_page_num, par->text + c, j - c, exp, sizeof(exp));
+                    for (ep = exp; *ep; ep++) {
+                        int32_t kdp = prev_ch ? fw_fonts_kern_dp(a, prev_ch, *ep) : 0;
+                        sx += (kdp * z) / 1000;
+                        draw_styled_char(app, sx, sy, *ep, a, z);
+                        sx += (fw_measure_char_dp(a, *ep) * z) / 1000;
+                        prev_ch = *ep;
+                    }
+                    c = j;
+                } else if (par->text[c] == '\t') {
+                    int step = (36 * z) / 100;
+                    sx = ((sx - page_x) / (step > 4 ? step : 4) + 1) * (step > 4 ? step : 4) + page_x;
+                    prev_ch = 0;
+                    c++;
+                } else {
+                    int adv_px;
+                    int32_t kdp = (prev_ch && c > ln->start_col && par->attr_ids[c] == par->attr_ids[c - 1])
+                                  ? fw_fonts_kern_dp(a, prev_ch, par->text[c]) : 0;
+                    int32_t adv_dp = fw_measure_char_dp(a, par->text[c]);
+                    int next_px;
+                    if (par->text[c] == ' ' && ln->space_count > 0 && ln->extra_space_dp > 0) {
+                        adv_dp += ln->extra_space_dp / ln->space_count;
+                    }
+                    sx += (kdp * z) / 1000;
+                    adv_px = (adv_dp * z) / 1000;
+                    if (adv_px < 2) adv_px = 2;
+                    if (in_sel) {
+                        int lh_px = (ln->height_dp * z) / 1000;
+                        fill_rect(app, sx, page_y + (ln->y_dp * z) / 1000, adv_px, lh_px, COL_BLUE_LT);
+                    }
+                    next_px = draw_styled_char(app, sx, sy, par->text[c], a, z);
+                    (void)next_px;
+                    sx += adv_px;
+                    prev_ch = par->text[c];
+                    c++;
                 }
-                adv_px = (adv_dp * z) / 1000;
-                if (adv_px < 2) adv_px = 2;
-                if (in_sel) {
-                    int lh_px = (ln->height_dp * z) / 1000;
-                    fill_rect(app, sx, page_y + (ln->y_dp * z) / 1000, adv_px, lh_px, COL_BLUE_LT);
-                }
-                next_px = draw_styled_char(app, sx, sy, par->text[c], a, z);
-                (void)next_px;
-                sx += adv_px;
-                c++;
             }
         }
     }
@@ -1003,6 +1074,8 @@ static void render_dialog(FwApp *app)
         case FW_DLG_GOTO:         title = "Go To Page"; break;
         case FW_DLG_MERGE_FIELD:  title = "Insert Merge Field"; break;
         case FW_DLG_GFX_SETTINGS: title = "Graphic Settings"; break;
+        case FW_DLG_FILE_FONT:    title = "Open Font (TTF/OTF/Intellifont)"; break;
+        case FW_DLG_FONT_PICKER:  title = "Select Document Font"; break;
         default: break;
     }
 
@@ -1018,7 +1091,7 @@ static void render_dialog(FwApp *app)
 
     if (app->dlg_id == FW_DLG_FILE_OPEN || app->dlg_id == FW_DLG_FILE_SAVE ||
         app->dlg_id == FW_DLG_FILE_ILBM || app->dlg_id == FW_DLG_FILE_MERGE ||
-        app->dlg_id == FW_DLG_FILE_AREXX) {
+        app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_FONT) {
         draw_text_ui(app, dx + 12, dy + 30, "Dir:", COL_BLACK, 4);
         draw_bevel(app, dx + 46, dy + 26, dw - 60, 18, 1, COL_WHITE);
         draw_text_ui(app, dx + 50, dy + 31, app->dlg_dir, COL_BLACK, (dw - 72) / 7);
@@ -1049,6 +1122,38 @@ static void render_dialog(FwApp *app)
         draw_bevel(app, dx + dw - 90, dy + dh - 32, 78, 22, 0, COL_CHROME);
         draw_text_ui(app, dx + dw - 72, dy + dh - 25, "Cancel", COL_BLACK, 6);
         add_hit(app, dx + dw - 90, dy + dh - 32, 78, 22, 4, 99);
+    } else if (app->dlg_id == FW_DLG_FONT_PICKER) {
+        int fc = fw_fonts_count();
+        draw_text_ui(app, dx + 14, dy + 30, "Installed & Loaded Outline/Bitmap Fonts:", COL_BLACK, 46);
+        draw_bevel(app, dx + 14, dy + 46, dw - 52, 166, 1, COL_WHITE);
+        for (i = 0; i < 11 && (app->dlg_file_scroll + i) < fc; i++) {
+            int idx = app->dlg_file_scroll + i;
+            int ry = dy + 50 + i * 14;
+            int sel = (idx == app->dlg_sel_idx);
+            FwFontInfo fi;
+            char line[64];
+            if (!fw_fonts_get_info(idx, &fi)) continue;
+            snprintf(line, sizeof(line), "[%-3s] %.36s", fw_fonts_kind_tag(fi.kind), fi.name);
+            if (sel) fill_rect(app, dx + 16, ry - 1, dw - 56, 13, COL_BLUE);
+            draw_text_ui(app, dx + 20, ry + 2, line, sel ? COL_WHITE : COL_BLACK, (dw - 64) / 7);
+            add_hit(app, dx + 16, ry - 1, dw - 56, 13, 4, 100 + idx);
+        }
+        draw_bevel(app, dx + dw - 34, dy + 46, 20, 20, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 28, dy + 52, "^", COL_BLACK, 1);
+        add_hit(app, dx + dw - 34, dy + 46, 20, 20, 4, 3);
+        draw_bevel(app, dx + dw - 34, dy + 192, 20, 20, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 28, dy + 198, "v", COL_BLACK, 1);
+        add_hit(app, dx + dw - 34, dy + 192, 20, 20, 4, 4);
+
+        draw_bevel(app, dx + 14, dy + dh - 34, 78, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + 34, dy + dh - 27, "Apply", COL_BLACK, 5);
+        add_hit(app, dx + 14, dy + dh - 34, 78, 22, 4, 1);
+        draw_bevel(app, dx + 100, dy + dh - 34, 108, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + 112, dy + dh - 27, "Open File...", COL_BLACK, 12);
+        add_hit(app, dx + 100, dy + dh - 34, 108, 22, 4, 2);
+        draw_bevel(app, dx + dw - 92, dy + dh - 34, 78, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 74, dy + dh - 27, "Cancel", COL_BLACK, 6);
+        add_hit(app, dx + dw - 92, dy + dh - 34, 78, 22, 4, 99);
     } else if (app->dlg_id == FW_DLG_FIND || app->dlg_id == FW_DLG_GOTO ||
                app->dlg_id == FW_DLG_MERGE_FIELD) {
         const char *lbl1 = (app->dlg_id == FW_DLG_GOTO) ? "Page #:" :
@@ -1125,8 +1230,8 @@ static void render_dialog(FwApp *app)
         draw_text_ui(app, dx + 26, dy + 110, app->native_toolbar_active
             ? "UI: toolbar.library v47 Window Menus"
             : "UI: GadTools Menus + Built-in Toolbars", COL_GREEN, 44);
-        draw_text_ui(app, dx + 26, dy + 134, "Formats: IFF SWRT, FTXT, ILBM, RTF, PS", COL_BLACK, 44);
-        draw_text_ui(app, dx + 26, dy + 156, "Features: Styles, Mail Merge, ARexx", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 134, "Fonts: TrueType, OpenType CFF, Intellifont", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 156, "Formats: IFF SWRT, FTXT, ILBM, RTF, PS", COL_BLACK, 44);
         draw_text_ui(app, dx + 26, dy + 180, "Compiled with m68k-amigaos-gcc -m68060", COL_SHADOW, 44);
         draw_bevel(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 0, COL_CHROME);
         draw_text_ui(app, dx + dw / 2 - 8, dy + dh - 27, "OK", COL_BLACK, 2);

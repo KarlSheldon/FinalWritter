@@ -163,7 +163,7 @@ def main():
             "DOCDRAWER=Documents",
             "GFXDRAWER=ClipArt",
             "MACRODRAWER=ARexx",
-            "FONTDRAWER=FONTS:",
+            "FONTDRAWER=Fonts",
             "MAKEBACKUP",
             "STACK=262144",
         ],
@@ -171,7 +171,7 @@ def main():
     )
     print(f"Generated {out_tool}")
 
-    for name in ("Documents", "ClipArt", "Dictionaries", "ARexx", "Prefs", "Docs"):
+    for name in ("Documents", "ClipArt", "Dictionaries", "ARexx", "Prefs", "Docs", "Fonts"):
         p = os.path.join(drawer_root, f"{name}.info")
         write_disk_object(p, 2, 48, 30, draw_drawer_icon(48, 30, False), draw_drawer_icon(48, 30, True), stack=4096)
         print(f"Generated {p}")

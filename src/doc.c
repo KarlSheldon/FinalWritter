@@ -73,13 +73,7 @@ uint32_t fw_color_argb(int color_idx)
 
 const char *fw_font_name(int font_id)
 {
-    switch (font_id) {
-        case FW_FONT_SOFTSERIF: return "SoftSerif";
-        case FW_FONT_SOFTSANS:  return "SoftSans";
-        case FW_FONT_TOPAZ:     return "Topaz";
-        case FW_FONT_COURIER:   return "Courier";
-        default:                return "SoftSerif";
-    }
+    return fw_fonts_name(font_id);
 }
 
 const char *fw_section_name(int sec_idx)
@@ -161,7 +155,7 @@ void fw_default_prefs(FwPrefs *p)
     fw_strlcpy(p->doc_drawer, "Documents", sizeof(p->doc_drawer));
     fw_strlcpy(p->gfx_drawer, "ClipArt", sizeof(p->gfx_drawer));
     fw_strlcpy(p->macro_drawer, "ARexx", sizeof(p->macro_drawer));
-    fw_strlcpy(p->font_drawer, "FONTS:", sizeof(p->font_drawer));
+    fw_strlcpy(p->font_drawer, "Fonts", sizeof(p->font_drawer));
 }
 
 int fw_attr_equal(const FwTextAttr *a, const FwTextAttr *b)

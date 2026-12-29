@@ -50,9 +50,10 @@ static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const ch
     char chosen[256] = "";
     if (app->on_file_dialog && (dlg_id == FW_DLG_FILE_OPEN || dlg_id == FW_DLG_FILE_SAVE ||
                                 dlg_id == FW_DLG_FILE_ILBM || dlg_id == FW_DLG_FILE_MERGE ||
-                                dlg_id == FW_DLG_FILE_AREXX)) {
+                                dlg_id == FW_DLG_FILE_AREXX || dlg_id == FW_DLG_FILE_FONT)) {
         int rc = app->on_file_dialog(app, dlg_id == FW_DLG_FILE_SAVE,
-                                     dlg_id == FW_DLG_FILE_SAVE ? "Save Document" : "Select File",
+                                     dlg_id == FW_DLG_FILE_SAVE ? "Save Document" :
+                                     (dlg_id == FW_DLG_FILE_FONT ? "Open Outline Font" : "Select File"),
                                      init_dir, chosen, sizeof(chosen));
         if (rc == 1 && chosen[0]) {
             char err[128] = "";
@@ -89,6 +90,17 @@ static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const ch
                 char rep[128] = "";
                 fw_arexx_run_script(app, chosen, rep, sizeof(rep));
                 fw_ui_set_status(app, "%s", rep);
+            } else if (dlg_id == FW_DLG_FILE_FONT) {
+                int fid = fw_fonts_open_file(chosen);
+                if (fid >= 0) {
+                    FwTextAttr a; memset(&a, 0, sizeof(a));
+                    a.font_id = (uint8_t)fid;
+                    fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT);
+                    app->layout.dirty = 1;
+                    fw_ui_set_status(app, "Loaded font: %s", fw_fonts_name(fid));
+                } else {
+                    fw_ui_set_status(app, "Failed to load font: %s", chosen);
+                }
             }
             fw_ui_sync_chrome(app);
             return;
@@ -238,6 +250,19 @@ int fw_exec_command(FwApp *app, int cmd_id)
         fw_ui_sync_chrome(app);
         return 1;
     }
+    if (cmd_id >= FW_CMD_SELECT_FONT_0 && cmd_id < FW_CMD_SELECT_FONT_0 + FW_MAX_FONTS) {
+        int fid = cmd_id - FW_CMD_SELECT_FONT_0;
+        if (fid < fw_fonts_count()) {
+            a.font_id = (uint8_t)fid;
+            fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT);
+            app->layout.dirty = 1;
+            app->dirty_render = 1;
+            fw_ui_set_status(app, "Font: %s", fw_fonts_name(fid));
+            fw_ui_sync_chrome(app);
+            return 1;
+        }
+        return 0;
+    }
 
     switch (cmd_id) {
         case FW_CMD_NEW:
@@ -356,6 +381,13 @@ int fw_exec_command(FwApp *app, int cmd_id)
         case FW_CMD_FONT_SANS:    a.font_id = FW_FONT_SOFTSANS;  fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT); app->layout.dirty = 1; break;
         case FW_CMD_FONT_TOPAZ:   a.font_id = FW_FONT_TOPAZ;     fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT); app->layout.dirty = 1; break;
         case FW_CMD_FONT_COURIER: a.font_id = FW_FONT_COURIER;   fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT); app->layout.dirty = 1; break;
+        case FW_CMD_FONT_OPEN:    open_file_dlg(app, FW_DLG_FILE_FONT, app->prefs.font_drawer, ""); break;
+        case FW_CMD_FONT_PICKER:
+            app->dlg_id = FW_DLG_FONT_PICKER;
+            app->dlg_sel_idx = (int)app->doc.cur_attr.font_id;
+            app->dlg_file_scroll = 0;
+            app->dlg_msg[0] = '\0';
+            break;
         case FW_CMD_SIZE_8:  a.size_pt = 8;  fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_SIZE); app->layout.dirty = 1; break;
         case FW_CMD_SIZE_10: a.size_pt = 10; fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_SIZE); app->layout.dirty = 1; break;
         case FW_CMD_SIZE_12: a.size_pt = 12; fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_SIZE); app->layout.dirty = 1; break;
@@ -449,7 +481,7 @@ static void handle_dlg_hit(FwApp *app, int param)
 
     if (app->dlg_id == FW_DLG_FILE_OPEN || app->dlg_id == FW_DLG_FILE_SAVE ||
         app->dlg_id == FW_DLG_FILE_ILBM || app->dlg_id == FW_DLG_FILE_MERGE ||
-        app->dlg_id == FW_DLG_FILE_AREXX) {
+        app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_FONT) {
         if (param >= 100) {
             int idx = param - 100;
             if (idx >= 0 && idx < app->dlg_file_count) {
@@ -498,9 +530,36 @@ static void handle_dlg_hit(FwApp *app, int param)
                 char rep[128] = "";
                 fw_arexx_run_script(app, full, rep, sizeof(rep));
                 fw_ui_set_status(app, "%s", rep);
+            } else if (app->dlg_id == FW_DLG_FILE_FONT) {
+                int fid = fw_fonts_open_file(full);
+                if (fid >= 0) {
+                    FwTextAttr a; memset(&a, 0, sizeof(a));
+                    a.font_id = (uint8_t)fid;
+                    fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT);
+                    app->layout.dirty = 1;
+                    fw_ui_set_status(app, "Loaded font: %s", fw_fonts_name(fid));
+                } else {
+                    fw_ui_set_status(app, "Failed to load font: %s", full);
+                }
             }
             app->dlg_id = FW_DLG_NONE;
             fw_ui_sync_chrome(app);
+        }
+    } else if (app->dlg_id == FW_DLG_FONT_PICKER) {
+        int fc = fw_fonts_count();
+        if (param >= 100 && param - 100 < fc) {
+            app->dlg_sel_idx = param - 100;
+            fw_exec_command(app, FW_CMD_SELECT_FONT_0 + app->dlg_sel_idx);
+            app->dlg_id = FW_DLG_NONE;
+        } else if (param == 1 && app->dlg_sel_idx >= 0 && app->dlg_sel_idx < fc) {
+            fw_exec_command(app, FW_CMD_SELECT_FONT_0 + app->dlg_sel_idx);
+            app->dlg_id = FW_DLG_NONE;
+        } else if (param == 2) {
+            open_file_dlg(app, FW_DLG_FILE_FONT, app->prefs.font_drawer, "");
+        } else if (param == 3 && app->dlg_file_scroll > 0) {
+            app->dlg_file_scroll--;
+        } else if (param == 4 && app->dlg_file_scroll + 10 < fc) {
+            app->dlg_file_scroll++;
         }
     } else if (app->dlg_id == FW_DLG_FIND) {
         if (param == 10) app->dlg_focus = 0;
@@ -573,7 +632,7 @@ static void handle_dlg_hit(FwApp *app, int param)
         if (app->dlg_id == FW_DLG_PAGE_SETUP) populate_opt_dlg(app);
     } else if (app->dlg_id == FW_DLG_TYPE_SPECS) {
         if (param == 1) { app->layout.dirty = 1; app->dlg_id = FW_DLG_NONE; }
-        else if (param == 100) fw_exec_command(app, FW_CMD_FONT_SERIF + ((app->doc.cur_attr.font_id + 1) % FW_FONT_COUNT));
+        else if (param == 100) fw_exec_command(app, FW_CMD_SELECT_FONT_0 + ((app->doc.cur_attr.font_id + 1) % (fw_fonts_count() > 0 ? fw_fonts_count() : 1)));
         else if (param == 101) { FwTextAttr a = {0}; a.size_pt = (uint8_t)(app->doc.cur_attr.size_pt >= 36 ? 8 : app->doc.cur_attr.size_pt + 2); fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_SIZE); }
         else if (param == 102) fw_exec_command(app, FW_CMD_STYLE_BOLD);
         else if (param == 103) fw_exec_command(app, FW_CMD_STYLE_ITALIC);
@@ -646,7 +705,7 @@ void fw_ui_mouse_down(FwApp *app, int x, int y, int button, int shift, int dbl)
                     int ns = (cp->fmt.style_id + 1) % app->doc.style_count;
                     fw_doc_apply_style(&app->doc, ns); app->layout.dirty = 1;
                 } else if (h->param == 2) {
-                    fw_exec_command(app, FW_CMD_FONT_SERIF + ((app->doc.cur_attr.font_id + 1) % FW_FONT_COUNT));
+                    fw_exec_command(app, FW_CMD_FONT_PICKER);
                 } else if (h->param == 3) {
                     static const int szs[] = { 8, 10, 12, 14, 18, 24, 36 };
                     int k, nxt = 12;
