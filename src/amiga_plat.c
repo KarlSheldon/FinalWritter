@@ -13,6 +13,7 @@
 #include <proto/icon.h>
 #include <proto/iffparse.h>
 #include <proto/datatypes.h>
+#include <proto/rexxsyslib.h>
 #include <clib/alib_protos.h>
 #include <dos/dos.h>
 #include <dos/datetime.h>
@@ -29,9 +30,13 @@
 #include <datatypes/datatypesclass.h>
 #include <datatypes/pictureclass.h>
 #include <datatypes/textclass.h>
+#include <rexx/rxslib.h>
+#include <rexx/storage.h>
+#include <rexx/errors.h>
 #include <workbench/startup.h>
 #include <workbench/workbench.h>
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +54,7 @@ struct Library       *ToolbarBase   = NULL;
 struct Library       *AslBase       = NULL;
 struct Library       *IFFParseBase  = NULL;
 struct Library       *DataTypesBase = NULL;
+struct RxsLib        *RexxSysBase   = NULL;
 static int            s_amiga_own_gfx = 0;
 
 /* Complete 9-menu AiWiter menu strip */
@@ -213,12 +219,18 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Demote Outline",  0, 0, 0, (APTR)FW_CMD_OUTLINE_DEMOTE },
 
     { NM_TITLE, (STRPTR)"ARexx", 0, 0, 0, 0 },
-    { NM_ITEM,  (STRPTR)"Other...",        (STRPTR)"M", 0, 0, (APTR)FW_CMD_AREXX_OTHER },
-    { NM_ITEM,  (STRPTR)"AMacro_1",        0,           0, 0, (APTR)FW_CMD_AREXX_M1 },
-    { NM_ITEM,  (STRPTR)"AMacro_2",        0,           0, 0, (APTR)FW_CMD_AREXX_M2 },
-    { NM_ITEM,  (STRPTR)"AMacro_3",        0,           0, 0, (APTR)FW_CMD_AREXX_M3 },
-    { NM_ITEM,  (STRPTR)"AMacro_4",        0,           0, 0, (APTR)FW_CMD_AREXX_M4 },
-    { NM_ITEM,  (STRPTR)"AMacro_5",        0,           0, 0, (APTR)FW_CMD_AREXX_M5 },
+    { NM_ITEM,  (STRPTR)"ARexx Console...", (STRPTR)"D", 0, 0, (APTR)FW_CMD_AREXX_CONSOLE },
+    { NM_ITEM,  (STRPTR)"Run Script...",    (STRPTR)"M", 0, 0, (APTR)FW_CMD_AREXX_OTHER },
+    { NM_ITEM,  NM_BARLABEL,                0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Record Macro",     0, CHECKIT | MENUTOGGLE, 0, (APTR)FW_CMD_AREXX_REC_TOGGLE },
+    { NM_ITEM,  (STRPTR)"Play Recorded",    0,           0, 0, (APTR)FW_CMD_AREXX_REC_PLAY },
+    { NM_ITEM,  (STRPTR)"Save Recorded...", 0,           0, 0, (APTR)FW_CMD_AREXX_REC_SAVE },
+    { NM_ITEM,  NM_BARLABEL,                0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"AMacro_1",         0,           0, 0, (APTR)FW_CMD_AREXX_M1 },
+    { NM_ITEM,  (STRPTR)"AMacro_2",         0,           0, 0, (APTR)FW_CMD_AREXX_M2 },
+    { NM_ITEM,  (STRPTR)"AMacro_3",         0,           0, 0, (APTR)FW_CMD_AREXX_M3 },
+    { NM_ITEM,  (STRPTR)"AMacro_4",         0,           0, 0, (APTR)FW_CMD_AREXX_M4 },
+    { NM_ITEM,  (STRPTR)"AMacro_5",         0,           0, 0, (APTR)FW_CMD_AREXX_M5 },
 
     { NM_END, NULL, 0, 0, 0, 0 }
 };
@@ -236,6 +248,9 @@ typedef struct FwAmigaCtx {
     uint8_t       *chunky_buf;
     size_t         chunky_cap;
     char           title_buf[160];
+    struct MsgPort *rexx_port;
+    char           rexx_port_name[48];
+    int            pending_rexx_replies;
 } FwAmigaCtx;
 
 void fw_plat_get_datetime(char *date_out, size_t dcap, char *time_out, size_t tcap)
@@ -305,6 +320,7 @@ int fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs)
     struct WBStartup *wbs = (struct WBStartup *)wbstartup;
     struct Library *IconBase;
     static char wb_doc_buf[512];
+    static char wb_port_buf[48];
     if (!wbs || !opts) return 0;
 
     /* Do NOT call ReplyMsg on wbs! libnix handles returning WBStartup on exit. */
@@ -365,6 +381,11 @@ int fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs)
             }
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"WINMENU");
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_winmenu = 0;
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"PORTNAME");
+            if (val && val[0]) {
+                fw_strlcpy(wb_port_buf, (const char *)val, sizeof(wb_port_buf));
+                opts->arexx_port_opt = wb_port_buf;
+            }
             if (prefs) {
                 val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"CLIPUNIT");
                 if (val) {
@@ -503,6 +524,9 @@ static void sync_toolbar_menu_checks(FwApp *app, FwAmigaCtx *ctx)
                 else mi->Flags &= (UWORD)~CHECKED;
             } else if (cmd == FW_CMD_TOGGLE_LIVE_SPELL) {
                 if (app->prefs.live_spell) mi->Flags |= CHECKED;
+                else mi->Flags &= (UWORD)~CHECKED;
+            } else if (cmd == FW_CMD_AREXX_REC_TOGGLE) {
+                if (app->arexx_rec_active) mi->Flags |= CHECKED;
                 else mi->Flags &= (UWORD)~CHECKED;
             }
         }
@@ -677,6 +701,174 @@ static int translate_rawkey(UWORD code)
     }
 }
 
+/* ==================== Native rexxsyslib.library ARexx Host ==================== */
+static void uppercase_copy(char *dst, size_t cap, const char *src)
+{
+    size_t i = 0;
+    if (!dst || cap == 0) return;
+    while (src && src[i] && i + 1 < cap) {
+        dst[i] = (char)toupper((unsigned char)src[i]);
+        i++;
+    }
+    dst[i] = '\0';
+}
+
+static void setup_arexx_port(FwApp *app, FwAmigaCtx *ctx)
+{
+    char base[36];
+    int has_dot = 0, i;
+    struct MsgPort *port;
+
+    ctx->rexx_port = NULL;
+    ctx->pending_rexx_replies = 0;
+    app->arexx_port_active = 0;
+    app->arexx_rexxmast_avail = 0;
+
+    if (!RexxSysBase) {
+        RexxSysBase = (struct RxsLib *)OpenLibrary((CONST_STRPTR)RXSNAME, 36);
+    }
+    if (!RexxSysBase) return;
+
+    if (app->opts.arexx_port_opt && app->opts.arexx_port_opt[0]) {
+        uppercase_copy(base, sizeof(base), app->opts.arexx_port_opt);
+    } else {
+        fw_strlcpy(base, "AIWITER", sizeof(base));
+    }
+    has_dot = (strchr(base, '.') != NULL);
+
+    port = CreateMsgPort();
+    if (!port) return;
+
+    Forbid();
+    if (has_dot && !FindPort((CONST_STRPTR)base)) {
+        fw_strlcpy(ctx->rexx_port_name, base, sizeof(ctx->rexx_port_name));
+    } else {
+        ctx->rexx_port_name[0] = '\0';
+        for (i = 1; i <= 99; i++) {
+            char cand[48];
+            snprintf(cand, sizeof(cand), "%s.%d", base, i);
+            if (!FindPort((CONST_STRPTR)cand)) {
+                fw_strlcpy(ctx->rexx_port_name, cand, sizeof(ctx->rexx_port_name));
+                break;
+            }
+        }
+    }
+    if (ctx->rexx_port_name[0]) {
+        port->mp_Node.ln_Name = ctx->rexx_port_name;
+        port->mp_Node.ln_Pri  = 0;
+        AddPort(port);
+        ctx->rexx_port = port;
+        app->arexx_port_active = 1;
+        fw_strlcpy(app->arexx_port_name, ctx->rexx_port_name, sizeof(app->arexx_port_name));
+    }
+    app->arexx_rexxmast_avail = (FindPort((CONST_STRPTR)"REXX") != NULL) ? 1 : 0;
+    Permit();
+
+    if (!ctx->rexx_port) {
+        DeleteMsgPort(port);
+    }
+}
+
+static void handle_arexx_port(FwApp *app, FwAmigaCtx *ctx)
+{
+    struct Message *msg;
+    if (!ctx || !ctx->rexx_port) return;
+
+    while ((msg = GetMsg(ctx->rexx_port)) != NULL) {
+        struct RexxMsg *rmsg = (struct RexxMsg *)msg;
+        if (msg->mn_Node.ln_Type == NT_REPLYMSG) {
+            if (ctx->pending_rexx_replies > 0) ctx->pending_rexx_replies--;
+            if (RexxSysBase && IsRexxMsg(rmsg)) {
+                app->arexx_last_rc = (int)rmsg->rm_Result1;
+                fw_ui_set_status(app, "ARexx script done (RC=%ld)", (long)rmsg->rm_Result1);
+                if (ARG0(rmsg)) DeleteArgstring((UBYTE *)ARG0(rmsg));
+                DeleteRexxMsg(rmsg);
+            }
+            continue;
+        }
+        if (RexxSysBase && IsRexxMsg(rmsg)) {
+            int rc = 0;
+            char reply[256] = "";
+            if ((rmsg->rm_Action & RXCODEMASK) == RXCOMM && ARG0(rmsg)) {
+                app->arexx_cur_msg = rmsg;
+                rc = fw_arexx_exec(app, (const char *)ARG0(rmsg), reply, sizeof(reply));
+                fw_arexx_log_add(app, (const char *)ARG0(rmsg), rc, reply);
+                app->arexx_cur_msg = NULL;
+            } else {
+                rc = 10;
+            }
+            rmsg->rm_Result1 = (LONG)rc;
+            rmsg->rm_Result2 = 0;
+            /* CRITICAL: Only return argstring in rm_Result2 when rm_Result1 == 0! */
+            if (rc == 0 && (rmsg->rm_Action & RXFF_RESULT) && reply[0]) {
+                STRPTR arg = CreateArgstring((CONST_STRPTR)reply, (ULONG)strlen(reply));
+                if (arg) rmsg->rm_Result2 = (LONG)arg;
+            }
+            ReplyMsg(msg);
+            fw_ui_sync_chrome(app);
+        } else {
+            ReplyMsg(msg);
+        }
+    }
+}
+
+static void teardown_arexx_port(FwApp *app, FwAmigaCtx *ctx)
+{
+    struct Message *msg;
+    if (!ctx) return;
+    if (ctx->rexx_port) {
+        ULONG rexx_sig = 1UL << ctx->rexx_port->mp_SigBit;
+        while (ctx->pending_rexx_replies > 0) {
+            ULONG got = Wait(rexx_sig | SIGBREAKF_CTRL_C);
+            if (got & SIGBREAKF_CTRL_C) break;
+            while ((msg = GetMsg(ctx->rexx_port)) != NULL) {
+                struct RexxMsg *rmsg = (struct RexxMsg *)msg;
+                if (msg->mn_Node.ln_Type == NT_REPLYMSG) {
+                    if (ctx->pending_rexx_replies > 0) ctx->pending_rexx_replies--;
+                    if (RexxSysBase && IsRexxMsg(rmsg)) {
+                        if (ARG0(rmsg)) DeleteArgstring((UBYTE *)ARG0(rmsg));
+                        DeleteRexxMsg(rmsg);
+                    }
+                } else {
+                    if (RexxSysBase && IsRexxMsg(rmsg)) {
+                        rmsg->rm_Result1 = 20;
+                        rmsg->rm_Result2 = 0;
+                    }
+                    ReplyMsg(msg);
+                }
+            }
+        }
+        Forbid();
+        RemPort(ctx->rexx_port);
+        while ((msg = GetMsg(ctx->rexx_port)) != NULL) {
+            if (msg->mn_Node.ln_Type == NT_REPLYMSG) {
+                struct RexxMsg *rmsg = (struct RexxMsg *)msg;
+                if (ctx->pending_rexx_replies > 0) ctx->pending_rexx_replies--;
+                if (RexxSysBase && IsRexxMsg(rmsg)) {
+                    if (ARG0(rmsg)) DeleteArgstring((UBYTE *)ARG0(rmsg));
+                    DeleteRexxMsg(rmsg);
+                }
+            } else {
+                struct RexxMsg *rmsg = (struct RexxMsg *)msg;
+                if (RexxSysBase && IsRexxMsg(rmsg)) {
+                    rmsg->rm_Result1 = 20;
+                    rmsg->rm_Result2 = 0;
+                }
+                ReplyMsg(msg);
+            }
+        }
+        Permit();
+        DeleteMsgPort(ctx->rexx_port);
+        ctx->rexx_port = NULL;
+    }
+    app->arexx_port_active = 0;
+    app->arexx_cur_msg = NULL;
+    if (ctx->pending_rexx_replies == 0 && RexxSysBase) {
+        CloseLibrary((struct Library *)RexxSysBase);
+        RexxSysBase = NULL;
+    }
+}
+
 int fw_plat_run_gui(FwApp *app)
 {
     FwAmigaCtx ctx;
@@ -802,6 +994,7 @@ int fw_plat_run_gui(FwApp *app)
     }
 
     setup_toolbar_library(app, &ctx);
+    setup_arexx_port(app, &ctx);
     app->win_w = ctx.window->Width - ctx.window->BorderLeft - ctx.window->BorderRight;
     app->win_h = ctx.window->Height - ctx.window->BorderTop - ctx.window->BorderBottom;
     if (app->win_w < 320) app->win_w = 320;
@@ -813,7 +1006,12 @@ int fw_plat_run_gui(FwApp *app)
 
     while (app->running) {
         struct IntuiMessage *im;
-        WaitPort(ctx.window->UserPort);
+        ULONG win_sig = 1UL << ctx.window->UserPort->mp_SigBit;
+        ULONG rexx_sig = ctx.rexx_port ? (1UL << ctx.rexx_port->mp_SigBit) : 0UL;
+        ULONG got = Wait(win_sig | rexx_sig | SIGBREAKF_CTRL_C);
+        if (got & SIGBREAKF_CTRL_C) {
+            app->running = 0;
+        }
         while ((im = (struct IntuiMessage *)GetMsg(ctx.window->UserPort)) != NULL) {
             ULONG cls = im->Class;
             UWORD code = im->Code;
@@ -863,13 +1061,17 @@ int fw_plat_run_gui(FwApp *app)
                 }
             }
         }
-        if (app->dirty_render && app->running) {
+        if (ctx.rexx_port && (got & rexx_sig)) {
+            handle_arexx_port(app, &ctx);
+        }
+        if (!app->arexx_gui_locked && app->dirty_render && app->running) {
             fw_render(app);
             present_fb(app, &ctx);
         }
     }
 
 cleanup:
+    teardown_arexx_port(app, &ctx);
     if (ctx.window && ToolbarBase) {
         if (ctx.tb_top) { fw_tb_DetachWindow(ToolbarBase, ctx.window, TB_DOCK_TOP); fw_tb_Dispose(ToolbarBase, ctx.tb_top); }
         fw_tb_SetWindowMenu(ToolbarBase, ctx.window, NULL, FALSE);
@@ -1303,6 +1505,85 @@ int fw_plat_dt_clip_picture(int unit, uint32_t **out_argb, int *out_w, int *out_
     ok = extract_dt_picture(obj, out_argb, out_w, out_h);
     DisposeDTObject(obj);
     return ok;
+}
+
+int fw_plat_arexx_set_var(FwApp *app, const char *name, const char *val)
+{
+    char uname[96];
+    struct RexxMsg *rmsg;
+    if (!app || !name || !name[0] || !val || !app->arexx_cur_msg || !RexxSysBase) return 0;
+    rmsg = (struct RexxMsg *)app->arexx_cur_msg;
+    if (!IsRexxMsg(rmsg)) return 0;
+    uppercase_copy(uname, sizeof(uname), name);
+    return (SetRexxVar(rmsg, (CONST_STRPTR)uname, (CONST_STRPTR)val, (LONG)strlen(val)) == 0) ? 1 : 0;
+}
+
+int fw_plat_arexx_get_var(FwApp *app, const char *name, char *out, size_t cap)
+{
+    char uname[96];
+    STRPTR res = NULL;
+    struct RexxMsg *rmsg;
+    if (out && cap) out[0] = '\0';
+    if (!app || !name || !name[0] || !out || cap == 0 || !app->arexx_cur_msg || !RexxSysBase) return 0;
+    rmsg = (struct RexxMsg *)app->arexx_cur_msg;
+    if (!IsRexxMsg(rmsg)) return 0;
+    uppercase_copy(uname, sizeof(uname), name);
+    if (GetRexxVar((CONST struct RexxMsg *)rmsg, (CONST_STRPTR)uname, &res) == 0 && res) {
+        fw_strlcpy(out, (const char *)res, cap);
+        return 1;
+    }
+    return 0;
+}
+
+int fw_plat_arexx_launch(FwApp *app, const char *script_or_cmd, int is_string)
+{
+    FwAmigaCtx *ctx;
+    struct MsgPort *rexx_port;
+    struct RexxMsg *rmsg;
+    STRPTR arg;
+    if (!app || !script_or_cmd || !script_or_cmd[0] || !RexxSysBase) return 0;
+    ctx = (FwAmigaCtx *)app->plat_ctx;
+    if (!ctx || !ctx->rexx_port) return 0;
+
+    Forbid();
+    rexx_port = FindPort((CONST_STRPTR)"REXX");
+    if (!rexx_port) {
+        app->arexx_rexxmast_avail = 0;
+        Permit();
+        return 0;
+    }
+    app->arexx_rexxmast_avail = 1;
+    rmsg = CreateRexxMsg(ctx->rexx_port, (CONST_STRPTR)"rexx", (CONST_STRPTR)ctx->rexx_port_name);
+    if (!rmsg) {
+        Permit();
+        return 0;
+    }
+    arg = CreateArgstring((CONST_STRPTR)script_or_cmd, (ULONG)strlen(script_or_cmd));
+    if (!arg) {
+        DeleteRexxMsg(rmsg);
+        Permit();
+        return 0;
+    }
+    ARG0(rmsg) = arg;
+    rmsg->rm_Action = RXCOMM | (is_string ? RXFF_STRING : 0);
+    PutMsg(rexx_port, (struct Message *)rmsg);
+    ctx->pending_rexx_replies++;
+    Permit();
+    return 1;
+}
+
+void fw_plat_arexx_window_op(FwApp *app, int op)
+{
+    FwAmigaCtx *ctx = app ? (FwAmigaCtx *)app->plat_ctx : NULL;
+    if (!ctx || !IntuitionBase) return;
+    switch (op) {
+        case 1: if (ctx->screen) ScreenToFront(ctx->screen); break;
+        case 2: if (ctx->screen) ScreenToBack(ctx->screen); break;
+        case 3: if (ctx->window) WindowToFront(ctx->window); break;
+        case 4: if (ctx->window) WindowToBack(ctx->window); break;
+        case 5: DisplayBeep(ctx->screen); break;
+        default: break;
+    }
 }
 
 void fw_plat_shutdown(void)

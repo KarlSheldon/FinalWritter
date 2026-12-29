@@ -175,7 +175,9 @@ enum {
     FW_DLG_CLIPBOARD,
     FW_DLG_PASTE_SPECIAL,
     FW_DLG_FILE_CLIP_IMPORT,
-    FW_DLG_FILE_CLIP_EXPORT
+    FW_DLG_FILE_CLIP_EXPORT,
+    FW_DLG_AREXX_CONSOLE,
+    FW_DLG_FILE_AREXX_SAVE
 };
 
 /* Table row flags stored in FwParaFmt.table_flags (SWRT byte 23) */
@@ -400,6 +402,10 @@ enum {
     FW_CMD_AREXX_M3,
     FW_CMD_AREXX_M4,
     FW_CMD_AREXX_M5,
+    FW_CMD_AREXX_CONSOLE,
+    FW_CMD_AREXX_REC_TOGGLE,
+    FW_CMD_AREXX_REC_PLAY,
+    FW_CMD_AREXX_REC_SAVE,
 
     /* Dynamic loaded font selection (850..881) */
     FW_CMD_SELECT_FONT_0 = 850
@@ -704,6 +710,10 @@ typedef struct FwOptions {
     const char *merge_csv;
     const char *merge_out;
     const char *arexx_script;
+    const char *arexx_port_opt;
+    const char *arexx_cmds[8];
+    int  arexx_cmd_count;
+    int  init_open_arexx_console;
 } FwOptions;
 
 /* Enhanced Clipboard History */
@@ -734,6 +744,22 @@ typedef struct FwClipHistItem {
     char     preview[44];
 } FwClipHistItem;
 
+/* ARexx Console, Variable Store & Macro Recorder */
+#define FW_AREXX_LOG_MAX 32
+#define FW_AREXX_REC_MAX 128
+#define FW_AREXX_VAR_MAX 64
+
+typedef struct FwArexxLogEntry {
+    char cmd[96];
+    char reply[96];
+    int  rc;
+} FwArexxLogEntry;
+
+typedef struct FwArexxVar {
+    char name[48];
+    char val[192];
+} FwArexxVar;
+
 /* Hit region for UI mouse handling */
 typedef struct FwHitBox {
     int x, y, w, h;
@@ -754,6 +780,25 @@ typedef struct FwApp {
     FwClipHistItem clip_hist[FW_CLIP_HIST_MAX];
     int         clip_hist_count;
     int         clip_hist_scroll;
+
+    /* ARexx host & macro recorder state */
+    char        arexx_port_name[48];
+    int         arexx_port_active;
+    int         arexx_rexxmast_avail;
+    int         arexx_gui_locked;
+    int         arexx_last_rc;
+    char        arexx_last_result[256];
+    char        arexx_last_error[160];
+    void       *arexx_cur_msg;
+    FwArexxLogEntry arexx_log[FW_AREXX_LOG_MAX];
+    int         arexx_log_count;
+    int         arexx_log_scroll;
+    int         arexx_rec_active;
+    char        arexx_rec_lines[FW_AREXX_REC_MAX][128];
+    int         arexx_rec_count;
+    char        arexx_last_find[128];
+    FwArexxVar  arexx_vars[FW_AREXX_VAR_MAX];
+    int         arexx_var_count;
 
     int         native_toolbar_active; /* 1 when toolbar.library v47 is active */
     int         active_tb_tab;         /* FW_TBTAB_ACTION/FORMAT/DRAW */
@@ -1108,7 +1153,17 @@ int  fw_thesaurus_lookup(const FwSpellDict *d, const char *word, char out[][48],
 
 /* arexx.c */
 int  fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_cap);
+int  fw_arexx_run_string(FwApp *app, const char *script_text, char *summary, size_t summary_cap);
 int  fw_arexx_run_script(FwApp *app, const char *path, char *summary, size_t summary_cap);
+int  fw_arexx_dispatch_file(FwApp *app, const char *path, char *summary, size_t summary_cap);
+void fw_arexx_log_add(FwApp *app, const char *cmd, int rc, const char *reply);
+void fw_arexx_set_var(FwApp *app, const char *name, const char *val);
+int  fw_arexx_get_var(FwApp *app, const char *name, char *out, size_t cap);
+void fw_arexx_record_start(FwApp *app);
+void fw_arexx_record_stop(FwApp *app);
+void fw_arexx_record_cmd(FwApp *app, const char *cmd_line);
+int  fw_arexx_record_play(FwApp *app, char *summary, size_t summary_cap);
+int  fw_arexx_record_save(FwApp *app, const char *path, char *err, size_t errcap);
 
 /* render.c */
 void fw_app_init(FwApp *app);
@@ -1172,6 +1227,10 @@ int  fw_plat_dt_probe(const char *path, char *group_out, size_t gcap, char *name
 int  fw_plat_dt_load_picture(const char *path, uint32_t **out_argb, int *out_w, int *out_h);
 int  fw_plat_dt_load_text(const char *path, char **out_text, size_t *out_len);
 int  fw_plat_dt_clip_picture(int unit, uint32_t **out_argb, int *out_w, int *out_h);
+int  fw_plat_arexx_set_var(FwApp *app, const char *name, const char *val);
+int  fw_plat_arexx_get_var(FwApp *app, const char *name, char *out, size_t cap);
+int  fw_plat_arexx_launch(FwApp *app, const char *script_or_cmd, int is_string);
+void fw_plat_arexx_window_op(FwApp *app, int op);
 void fw_plat_shutdown(void);
 
 #endif /* AIWITER_FW_H */

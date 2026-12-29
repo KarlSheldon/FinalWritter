@@ -520,6 +520,7 @@ void fw_app_init(FwApp *app)
     app->running = 1;
     app->dirty_render = 1;
     app->caret_visible = 1;
+    fw_strlcpy(app->arexx_port_name, "AIWITER.1", sizeof(app->arexx_port_name));
     fw_strlcpy(app->dlg_dir, ".", sizeof(app->dlg_dir));
     fw_ui_set_status(app, "Ready - AiWiter %s (Amiga 68060)", FW_VERSION);
 }
@@ -1352,6 +1353,17 @@ static void render_status_bar(FwApp *app, int y)
     }
 
     {
+        const char *rlbl = app->arexx_rec_active ? "REC" : "RX";
+        uint32_t rbg = app->arexx_rec_active ? COL_RED : (app->arexx_port_active ? COL_GREEN : COL_CHROME);
+        uint32_t rfg = (app->arexx_rec_active || app->arexx_port_active) ? COL_WHITE : COL_BLACK;
+        int ract = (app->arexx_rec_active || app->arexx_port_active) ? 1 : 0;
+        draw_bevel(app, x, y + 3, 28, 16, ract, rbg);
+        draw_text_ui(app, x + (app->arexx_rec_active ? 4 : 7), y + 7, rlbl, rfg, 3);
+        add_hit(app, x, y + 3, 28, 16, 1, FW_CMD_AREXX_CONSOLE);
+        x += 31;
+    }
+
+    {
         const char *slbl = app->prefs.live_spell ? "UK:Live" :
                            (app->spell_marks_active ? "UK:Chk" : "UK:Man");
         uint32_t sbg = app->prefs.live_spell ? COL_BLUE :
@@ -1372,8 +1384,8 @@ static void render_status_bar(FwApp *app, int y)
 
 static void render_dialog(FwApp *app)
 {
-    int dw = (app->dlg_id == FW_DLG_CLIPBOARD) ? 480 : 420;
-    int dh = (app->dlg_id == FW_DLG_CLIPBOARD) ? 330 :
+    int dw = (app->dlg_id == FW_DLG_CLIPBOARD || app->dlg_id == FW_DLG_AREXX_CONSOLE) ? 480 : 420;
+    int dh = (app->dlg_id == FW_DLG_CLIPBOARD || app->dlg_id == FW_DLG_AREXX_CONSOLE) ? 330 :
              ((app->dlg_item_count > 8) ? (82 + app->dlg_item_count * 22) : 260);
     int dx, dy, i;
     const char *title = "AiWiter";
@@ -1401,6 +1413,8 @@ static void render_dialog(FwApp *app)
         case FW_DLG_FILE_ILBM:         title = "Insert Graphic (ILBM/PNG/BMP/GIF/DT)"; break;
         case FW_DLG_FILE_MERGE:        title = "Print Merge (CSV Data)"; break;
         case FW_DLG_FILE_AREXX:        title = "Run ARexx Script"; break;
+        case FW_DLG_FILE_AREXX_SAVE:   title = "Save Recorded ARexx Macro (.rexx)"; break;
+        case FW_DLG_AREXX_CONSOLE:     title = "ARexx Console & Macro Manager"; break;
         case FW_DLG_CLIPBOARD:         title = "Clipboard Manager & History"; break;
         case FW_DLG_PASTE_SPECIAL:     title = "Paste Special"; break;
         case FW_DLG_PAGE_SETUP:        title = "Page Setup"; break;
@@ -1441,7 +1455,8 @@ static void render_dialog(FwApp *app)
         app->dlg_id == FW_DLG_FILE_IMPORT_TEXT || app->dlg_id == FW_DLG_FILE_IMPORT_TABLE ||
         app->dlg_id == FW_DLG_FILE_CLIP_IMPORT || app->dlg_id == FW_DLG_FILE_CLIP_EXPORT ||
         app->dlg_id == FW_DLG_FILE_ILBM || app->dlg_id == FW_DLG_FILE_MERGE ||
-        app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_FONT) {
+        app->dlg_id == FW_DLG_FILE_AREXX || app->dlg_id == FW_DLG_FILE_AREXX_SAVE ||
+        app->dlg_id == FW_DLG_FILE_FONT) {
         draw_text_ui(app, dx + 12, dy + 30, "Dir:", COL_BLACK, 4);
         draw_bevel(app, dx + 46, dy + 26, dw - 60, 18, 1, COL_WHITE);
         draw_text_ui(app, dx + 50, dy + 31, app->dlg_dir, COL_BLACK, (dw - 72) / 7);
@@ -1472,6 +1487,94 @@ static void render_dialog(FwApp *app)
         draw_bevel(app, dx + dw - 90, dy + dh - 32, 78, 22, 0, COL_CHROME);
         draw_text_ui(app, dx + dw - 72, dy + dh - 25, "Cancel", COL_BLACK, 6);
         add_hit(app, dx + dw - 90, dy + dh - 32, 78, 22, 4, 99);
+    } else if (app->dlg_id == FW_DLG_AREXX_CONSOLE) {
+        char info[96];
+        int vis_rows = 8;
+        int bx, bw, btn_y;
+
+        /* Row 1: Port & RexxMast & Recorder status */
+        snprintf(info, sizeof(info), "Port: %s | RexxMast: %s | Rec: %s (%d)",
+                 app->arexx_port_name[0] ? app->arexx_port_name : "AIWITER.1",
+                 app->arexx_rexxmast_avail ? "ON" : "Built-in",
+                 app->arexx_rec_active ? "REC" : "IDLE",
+                 app->arexx_rec_count);
+        draw_bevel(app, dx + 12, dy + 28, dw - 24, 18, 1, app->arexx_rec_active ? 0xFFF8D8D8U : COL_WHITE);
+        draw_text_ui(app, dx + 17, dy + 33, info, app->arexx_rec_active ? COL_RED : COL_BLACK, (dw - 36) / 7);
+
+        /* Row 2: Quick macro buttons M1..M5 + Run File... */
+        bx = dx + 12;
+        for (i = 0; i < 5; i++) {
+            char ml[8];
+            snprintf(ml, sizeof(ml), "M%d", i + 1);
+            draw_bevel(app, bx, dy + 51, 56, 20, 0, COL_RULER_BG);
+            draw_text_ui(app, bx + 20, dy + 57, ml, COL_BLUE, 2);
+            add_hit(app, bx, dy + 51, 56, 20, 4, 201 + i);
+            bx += 60;
+        }
+        draw_bevel(app, bx, dy + 51, dw - (bx - dx) - 12, 20, 0, COL_CHROME);
+        draw_text_ui(app, bx + 36, dy + 57, "Run File...", COL_BLACK, 11);
+        add_hit(app, bx, dy + 51, dw - (bx - dx) - 12, 20, 4, 206);
+
+        /* Row 3: Command input + Execute */
+        draw_text_ui(app, dx + 12, dy + 81, "Cmd:", COL_BLACK, 4);
+        draw_bevel(app, dx + 46, dy + 76, dw - 134, 20, 1, COL_WHITE);
+        draw_text_ui(app, dx + 51, dy + 82, app->dlg_buf1, COL_BLACK, (dw - 146) / 7);
+        draw_bevel(app, dx + dw - 82, dy + 76, 70, 20, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 71, dy + 82, "Execute", COL_BLACK, 7);
+        add_hit(app, dx + dw - 82, dy + 76, 70, 20, 4, 1);
+
+        /* Row 4: Scrollable log (8 visible rows x 22 px) */
+        draw_bevel(app, dx + 12, dy + 102, dw - 46, 184, 1, COL_WHITE);
+        if (app->arexx_log_count == 0) {
+            draw_text_ui(app, dx + 24, dy + 186, "(Type an ARexx command above or run M1-M5)", COL_SHADOW, 46);
+        } else {
+            for (i = 0; i < vis_rows && (app->arexx_log_scroll + i) < app->arexx_log_count; i++) {
+                int idx = app->arexx_log_scroll + i;
+                const FwArexxLogEntry *e = &app->arexx_log[idx];
+                int ry = dy + 106 + i * 22;
+                char rc_tag[10];
+                char line[96];
+                uint32_t rcol = (e->rc >= 10) ? COL_RED : (e->rc == 5 ? COL_BLUE : COL_GREEN);
+                snprintf(rc_tag, sizeof(rc_tag), "[%2d]", e->rc);
+                draw_text_ui(app, dx + 16, ry + 5, rc_tag, rcol, 4);
+                if (e->reply[0]) snprintf(line, sizeof(line), "%.26s => %.28s", e->cmd, e->reply);
+                else snprintf(line, sizeof(line), "%.56s", e->cmd);
+                draw_text_ui(app, dx + 48, ry + 5, line, COL_BLACK, (dw - 92) / 7);
+                add_hit(app, dx + 14, ry, dw - 50, 20, 4, 100 + idx);
+            }
+        }
+        draw_bevel(app, dx + dw - 32, dy + 102, 20, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 26, dy + 109, "^", COL_BLACK, 1);
+        add_hit(app, dx + dw - 32, dy + 102, 20, 22, 4, 3);
+        draw_bevel(app, dx + dw - 32, dy + 264, 20, 22, 0, COL_CHROME);
+        draw_text_ui(app, dx + dw - 26, dy + 271, "v", COL_BLACK, 1);
+        add_hit(app, dx + dw - 32, dy + 264, 20, 22, 4, 4);
+
+        /* Row 5: 5 bottom action buttons */
+        btn_y = dy + dh - 34;
+        bw = (dw - 24 - 16) / 5;
+        bx = dx + 12;
+        draw_bevel(app, bx, btn_y, bw, 22, app->arexx_rec_active, app->arexx_rec_active ? COL_RED : COL_CHROME);
+        draw_text_ui(app, bx + (app->arexx_rec_active ? 14 : 20), btn_y + 7,
+                     app->arexx_rec_active ? "Stop Rec" : "Record",
+                     app->arexx_rec_active ? COL_WHITE : COL_BLACK, 8);
+        add_hit(app, bx, btn_y, bw, 22, 4, 5);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 14, btn_y + 7, "Play Rec", COL_BLACK, 8);
+        add_hit(app, bx, btn_y, bw, 22, 4, 6);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 7, btn_y + 7, "Save Rec...", COL_BLACK, 11);
+        add_hit(app, bx, btn_y, bw, 22, 4, 7);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 10, btn_y + 7, "Clear Log", COL_BLACK, 9);
+        add_hit(app, bx, btn_y, bw, 22, 4, 8);
+        bx += bw + 4;
+        draw_bevel(app, bx, btn_y, bw, 22, 0, COL_CHROME);
+        draw_text_ui(app, bx + 22, btn_y + 7, "Close", COL_BLACK, 5);
+        add_hit(app, bx, btn_y, bw, 22, 4, 99);
     } else if (app->dlg_id == FW_DLG_CLIPBOARD) {
         char info[96] = "";
         int cur_u = (int)(app->prefs.clip_unit % 10);
@@ -1676,15 +1779,19 @@ static void render_dialog(FwApp *app)
         draw_text_ui(app, dx + dw / 2 - 8, dy + dh - 27, "OK", COL_BLACK, 2);
         add_hit(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 4, 99);
     } else if (app->dlg_id == FW_DLG_ABOUT) {
-        draw_text_ui(app, dx + 26, dy + 40, "AiWiter 1.0 (Amiga 68060)", COL_BLUE, 44);
-        draw_text_ui(app, dx + 26, dy + 64, "Motorola 68060 Amiga Word Processor", COL_BLACK, 44);
-        draw_text_ui(app, dx + 26, dy + 88, "Target: AmigaOS 3.1+ MC68060 + FPU", COL_BLACK, 44);
-        draw_text_ui(app, dx + 26, dy + 110, app->native_toolbar_active
+        char port_line[96];
+        snprintf(port_line, sizeof(port_line), "ARexx Port: %.40s (rexxsyslib v36+)",
+                 app->arexx_port_name[0] ? app->arexx_port_name : "AIWITER.1");
+        draw_text_ui(app, dx + 26, dy + 38, "AiWiter 1.0 (Amiga 68060)", COL_BLUE, 44);
+        draw_text_ui(app, dx + 26, dy + 60, "Motorola 68060 Amiga Word Processor", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 82, "Target: AmigaOS 3.1+ MC68060 + FPU", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 104, app->native_toolbar_active
             ? "UI: toolbar.library v47 Window Menus"
             : "UI: GadTools Menus + Built-in Toolbars", COL_GREEN, 44);
-        draw_text_ui(app, dx + 26, dy + 134, "Fonts: TTF, OTF CFF, Intellifont, WB .font", COL_BLACK, 44);
-        draw_text_ui(app, dx + 26, dy + 156, "Formats: SWRT,DOCX,ODT,RTF,HTML,MD,PDF,CSV", COL_BLACK, 44);
-        draw_text_ui(app, dx + 26, dy + 180, "DataTypes + Full IFF Clipboard (m68060)", COL_SHADOW, 44);
+        draw_text_ui(app, dx + 26, dy + 126, "Fonts: TTF, OTF CFF, Intellifont, WB .font", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 148, "Formats: SWRT,DOCX,ODT,RTF,HTML,MD,PDF,CSV", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 170, "DataTypes + Full IFF Clipboard (m68060)", COL_SHADOW, 44);
+        draw_text_ui(app, dx + 26, dy + 192, port_line, COL_BLUE, 44);
         draw_bevel(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 0, COL_CHROME);
         draw_text_ui(app, dx + dw / 2 - 8, dy + dh - 27, "OK", COL_BLACK, 2);
         add_hit(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 4, 99);
@@ -1692,12 +1799,12 @@ static void render_dialog(FwApp *app)
         static const char *const hk[] = {
             "R-Amiga+N/O/S/P : New/Open/Save/Print",
             "R-Amiga+X/C/V/A : Cut/Copy/Paste/SelAll",
+            "R-Amiga+H/Y     : Paste Spec / Clip Mgr",
+            "R-Amiga+D/M     : ARexx Console / Script",
             "R-Amiga+B/I/U   : Bold/Italic/Underline",
-            "R-Amiga+F/R     : Find / Replace",
-            "R-Amiga+Z       : Undo last change",
+            "R-Amiga+F/R/Z   : Find / Replace / Undo",
             "F1 Help | F5 Stats | F7 Speller",
             "Arrows / Ctrl+Arrow (Word) / Alt+Arrow",
-            "Ctrl+Alt+Up/Down : Top/Bottom of doc",
             "Shift+Move       : Extend selection"
         };
         for (i = 0; i < 9; i++) draw_text_ui(app, dx + 20, dy + 36 + i * 19, hk[i], COL_BLACK, 48);

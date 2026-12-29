@@ -47,6 +47,9 @@ static void print_help(void)
     printf("  --clip-manager      Open Clipboard Manager & History dialog\n");
     printf("  --merge <csv> <out> Perform Print Merge with CSV data file\n");
     printf("  --arexx <script>    Execute ARexx macro script\n");
+    printf("  --arexx-cmd <cmd>   Execute single ARexx command (up to 8x)\n");
+    printf("  --arexx-port <name> Set ARexx public port base name (default AIWITER)\n");
+    printf("  --arexx-console     Open ARexx Console & Macro Manager dialog\n");
     printf("  --font <path>       Load TTF/OTF/Intellifont/WB .font file (up to 8x)\n");
     printf("  --wb-font <n[:sz]>  Load Amiga Intuition/Workbench font (up to 8x)\n");
     printf("  --list-fonts        List loaded bitmap and outline fonts and exit\n");
@@ -142,6 +145,12 @@ int main(int argc, char **argv)
                 app.opts.merge_out = argv[++i];
             }
             else if (strcmp(a, "--arexx") == 0 && i + 1 < argc) app.opts.arexx_script = argv[++i];
+            else if (strcmp(a, "--arexx-cmd") == 0 && i + 1 < argc) {
+                if (app.opts.arexx_cmd_count < 8) app.opts.arexx_cmds[app.opts.arexx_cmd_count++] = argv[++i];
+                else i++;
+            }
+            else if (strcmp(a, "--arexx-port") == 0 && i + 1 < argc) app.opts.arexx_port_opt = argv[++i];
+            else if (strcmp(a, "--arexx-console") == 0) app.opts.init_open_arexx_console = 1;
             else if (strcmp(a, "--font") == 0 && i + 1 < argc) {
                 if (app.opts.extra_font_count < 8) {
                     app.opts.extra_fonts[app.opts.extra_font_count++] = argv[++i];
@@ -275,10 +284,31 @@ int main(int argc, char **argv)
     }
     fw_layout_compute(&app.layout, &app.doc);
 
+    if (app.opts.arexx_port_opt && app.opts.arexx_port_opt[0]) {
+        char up[36];
+        size_t j = 0;
+        while (app.opts.arexx_port_opt[j] && j + 1 < sizeof(up)) {
+            char ch = app.opts.arexx_port_opt[j];
+            if (ch >= 'a' && ch <= 'z') ch = (char)(ch - ('a' - 'A'));
+            up[j++] = ch;
+        }
+        up[j] = '\0';
+        if (strchr(up, '.')) fw_strlcpy(app.arexx_port_name, up, sizeof(app.arexx_port_name));
+        else snprintf(app.arexx_port_name, sizeof(app.arexx_port_name), "%s.1", up);
+    }
+
     if (app.opts.arexx_script) {
         char sum[160] = "";
         int arc = fw_arexx_run_script(&app, app.opts.arexx_script, sum, sizeof(sum));
         printf("%s\n", sum);
+        if (arc >= 10) rc = 10;
+        fw_layout_compute(&app.layout, &app.doc);
+    }
+    for (i = 0; i < app.opts.arexx_cmd_count; i++) {
+        char rep[256] = "";
+        int arc = fw_arexx_exec(&app, app.opts.arexx_cmds[i], rep, sizeof(rep));
+        fw_arexx_log_add(&app, app.opts.arexx_cmds[i], arc, rep);
+        if (rep[0]) printf("%s\n", rep);
         if (arc >= 10) rc = 10;
         fw_layout_compute(&app.layout, &app.doc);
     }
@@ -288,7 +318,8 @@ int main(int argc, char **argv)
         app.opts.export_html || app.opts.export_md || app.opts.export_guide ||
         app.opts.export_csv ||
         app.opts.export_txt || app.opts.export_rtf || app.opts.export_ftxt ||
-        app.opts.merge_csv || app.opts.dump_ppm || app.opts.arexx_script) {
+        app.opts.merge_csv || app.opts.dump_ppm || app.opts.arexx_script ||
+        app.opts.arexx_cmd_count > 0) {
         if (app.opts.batch_stats) {
             FwDocStats st;
             fw_doc_compute_stats(&app.doc, &app.layout, &st);
@@ -376,6 +407,9 @@ int main(int argc, char **argv)
         if (app.opts.init_open_clip_mgr) {
             fw_exec_command(&app, FW_CMD_CLIP_MANAGER);
         }
+        if (app.opts.init_open_arexx_console) {
+            fw_exec_command(&app, FW_CMD_AREXX_CONSOLE);
+        }
         if (app.opts.dump_ppm) {
             fw_render(&app);
             if (!fw_save_ppm(app.opts.dump_ppm, app.fb, app.win_w, app.win_h)) {
@@ -386,6 +420,8 @@ int main(int argc, char **argv)
         return rc;
     }
 
+    if (app.opts.init_open_clip_mgr) fw_exec_command(&app, FW_CMD_CLIP_MANAGER);
+    if (app.opts.init_open_arexx_console) fw_exec_command(&app, FW_CMD_AREXX_CONSOLE);
     rc = fw_plat_run_gui(&app);
     fw_app_free(&app);
     return rc;

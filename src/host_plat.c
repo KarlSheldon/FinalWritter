@@ -222,6 +222,30 @@ int fw_plat_dt_clip_picture(int unit, uint32_t **out_argb, int *out_w, int *out_
     return 0;
 }
 
+int fw_plat_arexx_set_var(FwApp *app, const char *name, const char *val)
+{
+    (void)app; (void)name; (void)val;
+    return 0;
+}
+
+int fw_plat_arexx_get_var(FwApp *app, const char *name, char *out, size_t cap)
+{
+    (void)app; (void)name;
+    if (out && cap) out[0] = '\0';
+    return 0;
+}
+
+int fw_plat_arexx_launch(FwApp *app, const char *script_or_cmd, int is_string)
+{
+    (void)app; (void)script_or_cmd; (void)is_string;
+    return 0;
+}
+
+void fw_plat_arexx_window_op(FwApp *app, int op)
+{
+    (void)app; (void)op;
+}
+
 void fw_plat_shutdown(void)
 {
     int i;

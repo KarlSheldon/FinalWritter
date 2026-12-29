@@ -39,7 +39,7 @@ amiga: build/amiga/AiWiter
 
 build/amiga/AiWiter: $(AMIGA_SRC) $(HDRS)
 	@mkdir -p build/amiga
-	$(CROSS) $(AMIGA_FLAGS) -Isrc -noixemul $(AMIGA_SRC) -lm -o $@
+	$(CROSS) $(AMIGA_FLAGS) -Isrc -noixemul $(AMIGA_SRC) -lamiga -lm -o $@
 
 icon: build/amiga/AiWiter.info
 

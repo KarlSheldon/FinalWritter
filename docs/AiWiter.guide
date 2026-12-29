@@ -82,33 +82,50 @@ UK English Inline Spell Checker (Dictionaries/English_UK.dict, 72,804 words):
                             ClipArt/AmigaChart.png, AmigaBadge.bmp, AmigaStar.gif
 @endnode
 
-@node "ARexx" "ARexx Scripting"
-Execute macro scripts via the ARexx menu (AMacro_1 .. AMacro_5, Other...)
-or from CLI via: AiWiter --arexx ARexx/AMacro_3.rexx doc.fw
+@node "ARexx" "ARexx Host, Interpreter & Macro Recorder"
+AiWiter exposes a native rexxsyslib.library v36+ public port (AIWITER.1..99,
+or PORTNAME= ToolType / --arexx-port) integrated into the Intuition Wait() loop
+with OPTIONS RESULTS, SetRexxVar/GetRexxVar stem variables (-lamiga), and async
+RexxMast dispatch. A built-in ARexx script interpreter handles --arexx, host,
+vamos, and setups without RexxMast (comments, IF/THEN/ELSE, DO/END, LEAVE,
+ITERATE, PARSE VAR, SAY, EXIT, variables/stems, string & math functions).
 
-Supported commands:
-  NEW, OPEN, SAVE, SAVEAS, EXPORTPDF, EXPORTDOCX/SAVEDOCX, EXPORTODT/SAVEODT,
-  EXPORTRTF/SAVERTF, EXPORTHTML/SAVEHTML, EXPORTMD/SAVEMD,
-  EXPORTGUIDE/SAVEGUIDE, EXPORTCSV, EXPORTASCII, EXPORTPS,
-  IMPORT, IMPORTTEXT, IMPORTGFX, IMPORTTABLE, PRINT, TYPE, NEWLINE, DELETE,
-  CUT, COPY, PASTE, PASTEPLAIN, PASTESTYLE, PASTETABLE, PASTESMART,
-  COPYAPPEND, CUTAPPEND, COPYAS <PLAIN|HTML|MD|RTF>, CLIPUNIT [0..9],
-  COPYUNIT <0..9>, PASTEUNIT <0..9> [PLAIN], CLIPINFO [u], CLIPHIST,
-  CLIPPASTEHIST <i> [PLAIN], CLIPPIN <i>, CLIPDELHIST <i>, CLIPCLEARHIST [ALL],
-  CLIPMANAGER, CLIPCOPYTEXT, CLIPGETTEXT, CLIPIMPORT, CLIPEXPORT, CLIPCLEAR,
-  SELECTALL, OPENFONT, WBFONT <name> [sz], FONT, FONTSIZE, STYLE, ALIGN,
-  SPACING, APPLYSTYLE, FIND, REPLACE, SORT, GOTOPAGE,
-  VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y],
-  TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>,
-  TOOLBAR TAB <ACTION|FORMAT|DRAW>,
-  LIVESPELL <ON|OFF|TOGGLE>, CHECKINLINE, CLEARSPELL,
-  STATISTICS, SPELLCHECK, QUIT.
+Open ARexx Console & Macro Manager with R-Amiga+D, the RX/REC status-bar badge,
+or --arexx-console. Run scripts via ARexx menu (M1-M5, Run Script... R-Amiga+M),
+BuildReport.rexx, or CLI:
+  AiWiter --arexx ARexx/BuildReport.rexx
+  AiWiter --arexx-cmd "STATISTICS STEM ST" doc.fw
+
+Command groups (~115 commands):
+  Host/Session : VERSION, PORTNAME, STATUS, BEEP, SCREEN/WINDOWTOFRONT/BACK,
+                 REDRAW, LOCKGUI, UNLOCKGUI, HELP, RX, GETVAR, SETVAR,
+                 LASTERROR, LASTRESULT, RECORDSTART/STOP/PLAY/SAVE/STATUS,
+                 AREXXCONSOLE, REQUESTNOTIFY/CHOICE/STRING, QUIT/EXIT
+  Docs/Tables  : NEW, OPEN, SAVE, SAVEAS, CLEAR, CLOSE, FILENAME, ISMODIFIED,
+                 EXPORT*, IMPORT*, PRINT, PRINTMERGE, SAVEPREFS, LOADPREFS,
+                 INSERTTABLE, SETCELL, GETCELL
+  Text/Cursor  : TYPE, NEWLINE, UNDO, BACKSPACE, DELETE*, MOVECURSOR, SETPOS,
+                 SELECT*, CLEARSEL, GETCURSOR [STEM], GETPARACOUNT, GETTEXT,
+                 GETSEL, GETWORD, INSERTDATE/TIME/PAGENO/MERGE, SECTION
+  Format/Gfx   : OPENFONT, WBFONT, FONT, FONTSIZE, LISTFONTS/GETFONT [STEM],
+                 STYLE, POSITION, TEXTWIDTH, CASE, COLOR, OBLIQUE, ALIGN,
+                 SPACING, HYPHEN, INDENT, ADDTAB, CLEARTABS, COPY/PASTERULER,
+                 APPLYSTYLE, DEFINESTYLE, GETSTYLES [STEM], OUTLINE, GETPARA,
+                 PAGESIZE, ORIENTATION, COLUMNS, MARGINS, FIRSTPAGE,
+                 GETPAGESETUP [STEM], TOOL, DRAW*, SELECT/MOVE/RESIZEGFX,
+                 GFXFRONT/BACK/LOCK/COUNT, DELETEGFX, GETGFX [STEM]
+  Clip/View/UK : CUT, COPY, PASTE*, COPYAPPEND, CUTAPPEND, COPYAS, CLIP*,
+                 GOTOPAGE, VIEW, DPI, RULER, GUIDES, UNITS, BACKUP,
+                 GETVIEW [STEM], GETATTR, TOOLBAR, STATISTICS [STEM],
+                 SPELLCHECK, SPELLCOUNT, ADDWORD, SUGGEST, THESAURUS,
+                 LIVESPELL, CHECKINLINE, CLEARSPELL.
 @endnode
 
 @node "Keys" "Cursor & Keyboard Shortcuts"
 Right-Amiga shortcuts:
   N=New  O=Open  E=Import  T=Import Table  S=Save  W=Save As  P=Print  Q=Quit
   Z=Undo X=Cut   C=Copy    V=Paste  H=Paste Special  Y=Clipboard Manager
+  D=ARexx Console  M=Run ARexx Script
   A=Sel All  B=Bold  I=Italic  U=Under  F=Find  R=Replace  L=PageBreak
   G=GoToPage J=Front K=Back  0=Copy Ruler  1=Paste Ruler
   3=Date  5=Time  7=Page#  ==Open Font  -=WB Font  [=Speller  ]=Thesaurus
@@ -130,11 +147,12 @@ Cursor movement:
   --import file | --import-gfx image | --import-table sheet
   --stats | --spell | --export-pdf | --export-docx | --export-odt
   --export-rtf | --export-html | --export-md | --export-guide | --export-csv
-  --export-ps | --export-txt | --export-ftxt | --merge csv out | --arexx script
+  --export-ps | --export-txt | --export-ftxt | --merge csv out
+  --arexx script | --arexx-cmd cmd | --arexx-port name | --arexx-console
 
 Workbench ToolTypes:
   SCREEN, WIDTH, HEIGHT, ZOOM=25..400|FITWIDTH|FITPAGE, DPI=36..288,
   TOOLBAR, ACTIONBAR, FORMATBAR, DRAWBAR, TABBEDBARS, LIVESPELL, CLIPUNIT=0..9,
-  WINMENU, DOCDRAWER, GFXDRAWER, MACRODRAWER, FONTDRAWER=Fonts,
-  MAKEBACKUP, STACK=262144.
+  PORTNAME=AIWITER, WINMENU, DOCDRAWER, GFXDRAWER, MACRODRAWER,
+  FONTDRAWER=Fonts, MAKEBACKUP, STACK=262144.
 @endnode

@@ -1334,6 +1334,156 @@ static void test_enhanced_clipboard(void)
     printf("PASS: Enhanced clipboard (AWPF tables, AWGR vectors, 16-slot pinned history, Append, CopyAs, Paste Special/Smart, Manager UI)\n");
 }
 
+static void test_full_arexx(void)
+{
+    FwApp app;
+    char rep[256];
+    char val[128];
+    char sum[160];
+    char err[128] = "";
+    const char *script =
+        "/* Multi-line\n"
+        "   nested /* comment */ test */\n"
+        "ADDRESS 'AIWITER.1'; OPTIONS RESULTS\n"
+        "NEW\n"
+        "DO i = 1 TO 4\n"
+        "  IF i = 3 THEN ITERATE\n"
+        "  'TYPE \"Line ' || i || '\"'\n"
+        "  NEWLINE\n"
+        "END\n"
+        "k = 0\n"
+        "DO WHILE k < 5\n"
+        "  k = k + 1\n"
+        "  IF k = 2 THEN LEAVE\n"
+        "END\n"
+        "s = '  Alpha Beta Gamma  '\n"
+        "s = STRIP(s)\n"
+        "PARSE VAR s w1 w2 w3\n"
+        "TEST_W1 = w1\n"
+        "TEST_K = k\n"
+        "TEST_LEN = LENGTH(s)\n"
+        "TEST_UP = UPPER(w2)\n"
+        "TEST_SUB = SUBSTR(s, 1, 5)\n"
+        "TEST_MAX = MAX(3, 9, 4)\n"
+        "'SETVAR TEST_WORD3 ' || WORD(s, 3)\n"
+        "STATISTICS STEM ST\n"
+        "GETCURSOR STEM CR\n"
+        "EXIT 0\n";
+
+    fw_app_init(&app);
+    assert(fw_spell_load_default(&app.dict));
+
+    /* 1. Session & query commands */
+    assert(fw_arexx_exec(&app, "VERSION", rep, sizeof(rep)) == 0 && strstr(rep, "AiWiter") != NULL);
+    assert(fw_arexx_exec(&app, "PORTNAME", rep, sizeof(rep)) == 0 && strcmp(rep, "AIWITER.1") == 0);
+    assert(fw_arexx_exec(&app, "LOCKGUI", rep, sizeof(rep)) == 0 && app.arexx_gui_locked == 1);
+    assert(fw_arexx_exec(&app, "UNLOCKGUI", rep, sizeof(rep)) == 0 && app.arexx_gui_locked == 0);
+    assert(fw_arexx_exec(&app, "HELP", rep, sizeof(rep)) == 0 && strstr(rep, "INSERTTABLE") != NULL);
+    assert(fw_arexx_exec(&app, "STATUS \"ARexx Ready\"", rep, sizeof(rep)) == 0 && strstr(rep, "ARexx Ready") != NULL);
+
+    /* 2. Cursor, selection, text query, fields & search */
+    assert(fw_arexx_exec(&app, "TYPE \"Hello World 68060\"", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "GETPARACOUNT", rep, sizeof(rep)) == 0 && strcmp(rep, "1") == 0);
+    assert(fw_arexx_exec(&app, "SETPOS 1 7", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "GETWORD", rep, sizeof(rep)) == 0 && strcmp(rep, "World") == 0);
+    assert(fw_arexx_exec(&app, "SELECT 1 1 1 6", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "GETSEL", rep, sizeof(rep)) == 0 && strcmp(rep, "Hello") == 0);
+    assert(fw_arexx_exec(&app, "CLEARSEL", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "SETPOS 1 1", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "FIND \"World\"", rep, sizeof(rep)) == 0 && strstr(rep, "FOUND") != NULL);
+    assert(fw_arexx_exec(&app, "FINDNEXT", rep, sizeof(rep)) == 5);
+    assert(fw_arexx_exec(&app, "REPLACEALL \"World\" \"Amiga\" CASE", rep, sizeof(rep)) == 0 && strstr(rep, "REPLACED 1") != NULL);
+    assert(fw_arexx_exec(&app, "GETTEXT 1", rep, sizeof(rep)) == 0 && strstr(rep, "Hello Amiga 68060") != NULL);
+    assert(fw_arexx_exec(&app, "GETATTR PARAS", rep, sizeof(rep)) == 0 && strcmp(rep, "1") == 0);
+    assert(fw_arexx_exec(&app, "INSERTPAGENO", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "SECTION HEADER", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "SECTION", rep, sizeof(rep)) == 0 && strstr(rep, "Header") != NULL);
+    assert(fw_arexx_exec(&app, "SECTION BODY", rep, sizeof(rep)) == 0);
+
+    /* 3. Tables */
+    assert(fw_arexx_exec(&app, "INSERTTABLE 3 3", rep, sizeof(rep)) == 0 && strstr(rep, "TABLE 3x3") != NULL);
+    assert(fw_arexx_exec(&app, "SETCELL 2 2 \"Motorola\"", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "GETCELL 2 2", rep, sizeof(rep)) == 0 && strcmp(rep, "Motorola") == 0);
+
+    /* 4. Typography, Styles, Page Setup, Graphics, Speller */
+    assert(fw_arexx_exec(&app, "STYLE BOLD ON", rep, sizeof(rep)) == 0);
+    assert(app.doc.cur_attr.style_flags & FW_STYLE_BOLD);
+    assert(fw_arexx_exec(&app, "COLOR RED", rep, sizeof(rep)) == 0 && app.doc.cur_attr.color_idx == FW_COL_RED);
+    assert(fw_arexx_exec(&app, "TEXTWIDTH 125", rep, sizeof(rep)) == 0 && app.doc.cur_attr.width_pct == 125);
+    assert(fw_arexx_exec(&app, "DEFINESTYLE \"MyLead\" 16", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "GETSTYLES STEM SY", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_get_var(&app, "SY.COUNT", val, sizeof(val)) && atoi(val) >= 6);
+    assert(fw_arexx_exec(&app, "LISTFONTS STEM FN", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_get_var(&app, "FN.COUNT", val, sizeof(val)) && atoi(val) >= 4);
+    assert(fw_arexx_exec(&app, "GETFONT STEM GF", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_get_var(&app, "GF.SIZE", val, sizeof(val)) && atoi(val) >= 6);
+    assert(fw_arexx_exec(&app, "OUTLINE 2", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "PAGESIZE A4", rep, sizeof(rep)) == 0 && app.doc.setup.page_w == 5950);
+    assert(fw_arexx_exec(&app, "ORIENTATION LANDSCAPE", rep, sizeof(rep)) == 0 && app.doc.setup.landscape == 1);
+    assert(fw_arexx_exec(&app, "COLUMNS 2 240", rep, sizeof(rep)) == 0 && app.doc.setup.columns == 2);
+    assert(fw_arexx_exec(&app, "GETPAGESETUP STEM PS", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_get_var(&app, "PS.ORIENTATION", val, sizeof(val)) && strcmp(val, "LANDSCAPE") == 0);
+    assert(fw_arexx_exec(&app, "DRAWBOX 100 200 1000 500 BLUE 1", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "GFXCOUNT", rep, sizeof(rep)) == 0 && strcmp(rep, "1") == 0);
+    assert(fw_arexx_exec(&app, "SELECTGFX 1", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "MOVEGFX 300 400", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "GETGFX 1 STEM GX", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_get_var(&app, "GX.X", val, sizeof(val)) && strcmp(val, "300") == 0);
+    assert(fw_arexx_exec(&app, "SUGGEST documnt", rep, sizeof(rep)) == 0 && strstr(rep, "document") != NULL);
+    assert(fw_arexx_exec(&app, "THESAURUS document", rep, sizeof(rep)) == 0 && strlen(rep) > 3);
+    assert(fw_arexx_exec(&app, "SPELLCOUNT", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_exec(&app, "RULER TOP", rep, sizeof(rep)) == 0 && app.prefs.ruler_mode == 1);
+    assert(fw_arexx_exec(&app, "GUIDES OFF", rep, sizeof(rep)) == 0 && app.prefs.show_guides == 0);
+    assert(fw_arexx_exec(&app, "UNITS CM", rep, sizeof(rep)) == 0 && app.prefs.units == FW_UNIT_CM);
+    assert(fw_arexx_exec(&app, "GETVIEW STEM VW", rep, sizeof(rep)) == 0);
+    assert(fw_arexx_get_var(&app, "VW.ZOOM", val, sizeof(val)) && atoi(val) >= 25);
+
+    /* 5. Built-in ARexx script interpreter */
+    assert(fw_arexx_run_string(&app, script, sum, sizeof(sum)) == 0);
+    assert(doc_contains_text(&app.doc, "Line 1"));
+    assert(doc_contains_text(&app.doc, "Line 2"));
+    assert(!doc_contains_text(&app.doc, "Line 3"));
+    assert(doc_contains_text(&app.doc, "Line 4"));
+    assert(fw_arexx_get_var(&app, "TEST_W1", val, sizeof(val)) && strcmp(val, "Alpha") == 0);
+    assert(fw_arexx_get_var(&app, "TEST_K", val, sizeof(val)) && strcmp(val, "2") == 0);
+    assert(fw_arexx_get_var(&app, "TEST_LEN", val, sizeof(val)) && strcmp(val, "16") == 0);
+    assert(fw_arexx_get_var(&app, "TEST_UP", val, sizeof(val)) && strcmp(val, "BETA") == 0);
+    assert(fw_arexx_get_var(&app, "TEST_SUB", val, sizeof(val)) && strcmp(val, "Alpha") == 0);
+    assert(fw_arexx_get_var(&app, "TEST_MAX", val, sizeof(val)) && strcmp(val, "9") == 0);
+    assert(fw_arexx_get_var(&app, "TEST_WORD3", val, sizeof(val)) && strcmp(val, "Gamma") == 0);
+    assert(fw_arexx_get_var(&app, "ST.WORDS", val, sizeof(val)) && atoi(val) >= 6);
+    assert(fw_arexx_get_var(&app, "CR.PAGE", val, sizeof(val)) && atoi(val) >= 1);
+
+    /* Verify OPTIONS FAILAT */
+    assert(fw_arexx_run_string(&app, "OPTIONS FAILAT 10\nBOGUSXYZ\nTYPE \"NEVER\"", sum, sizeof(sum)) == 100);
+    assert(!doc_contains_text(&app.doc, "NEVER"));
+
+    /* 6. Macro recorder: coalesce typing, save, clear, replay */
+    fw_doc_clear(&app.doc);
+    fw_arexx_record_start(&app);
+    fw_ui_key_down(&app, 'H', FW_KEY_NONE, 0, 0, 0, 0);
+    fw_ui_key_down(&app, 'i', FW_KEY_NONE, 0, 0, 0, 0);
+    fw_ui_key_down(&app, '!', FW_KEY_NONE, 0, 0, 0, 0);
+    fw_exec_command(&app, FW_CMD_STYLE_BOLD);
+    fw_arexx_record_stop(&app);
+    assert(app.arexx_rec_count == 2); /* coalesced TYPE "Hi!" + STYLE BOLD */
+    assert(fw_arexx_record_save(&app, "/tmp/fw_test_rec.rexx", err, sizeof(err)));
+    fw_doc_clear(&app.doc);
+    assert(fw_arexx_record_play(&app, sum, sizeof(sum)) == 0);
+    assert(doc_contains_text(&app.doc, "Hi!"));
+
+    /* 7. Console dialog render & RX badge */
+    app.win_w = 800; app.win_h = 600;
+    fw_arexx_log_add(&app, "VERSION", 0, "AiWiter 1.0");
+    assert(fw_arexx_exec(&app, "AREXXCONSOLE", rep, sizeof(rep)) == 0);
+    assert(app.dlg_id == FW_DLG_AREXX_CONSOLE);
+    fw_render(&app);
+    assert(app.hit_count > 12);
+
+    fw_app_free(&app);
+    printf("PASS: Full ARexx (115+ cmds, stems, IF/DO/PARSE/funcs interpreter, macro recorder, Console UI)\n");
+}
+
 int main(void)
 {
     test_doc_editing_and_undo();
@@ -1350,6 +1500,7 @@ int main(void)
     test_full_clipboard();
     test_datatypes_graphics_and_tables();
     test_enhanced_clipboard();
+    test_full_arexx();
     printf("ALL AIWITER HOST TESTS PASSED!\n");
     return 0;
 }

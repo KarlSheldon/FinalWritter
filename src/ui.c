@@ -56,7 +56,8 @@ static int is_file_dlg_id(int dlg_id)
            dlg_id == FW_DLG_FILE_IMPORT_TABLE ||
            dlg_id == FW_DLG_FILE_CLIP_IMPORT || dlg_id == FW_DLG_FILE_CLIP_EXPORT ||
            dlg_id == FW_DLG_FILE_ILBM || dlg_id == FW_DLG_FILE_MERGE ||
-           dlg_id == FW_DLG_FILE_AREXX || dlg_id == FW_DLG_FILE_FONT;
+           dlg_id == FW_DLG_FILE_AREXX || dlg_id == FW_DLG_FILE_AREXX_SAVE ||
+           dlg_id == FW_DLG_FILE_FONT;
 }
 
 static void exec_file_dlg_choice(FwApp *app, int dlg_id, const char *chosen)
@@ -144,8 +145,12 @@ static void exec_file_dlg_choice(FwApp *app, int dlg_id, const char *chosen)
         else fw_ui_set_status(app, "Merge err: %s", err);
     } else if (dlg_id == FW_DLG_FILE_AREXX) {
         char rep[128] = "";
-        fw_arexx_run_script(app, chosen, rep, sizeof(rep));
+        int arc = fw_arexx_dispatch_file(app, chosen, rep, sizeof(rep));
+        fw_arexx_log_add(app, chosen, arc, rep);
         fw_ui_set_status(app, "%s", rep);
+    } else if (dlg_id == FW_DLG_FILE_AREXX_SAVE) {
+        if (!fw_arexx_record_save(app, chosen, err, sizeof(err)))
+            fw_ui_set_status(app, "Save macro error: %s", err);
     } else if (dlg_id == FW_DLG_FILE_FONT) {
         int fid = fw_fonts_open_file(chosen);
         if (fid >= 0) {
@@ -168,7 +173,7 @@ static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const ch
                        dlg_id == FW_DLG_FILE_SAVE_ODT || dlg_id == FW_DLG_FILE_SAVE_RTF ||
                        dlg_id == FW_DLG_FILE_SAVE_HTML || dlg_id == FW_DLG_FILE_SAVE_MD ||
                        dlg_id == FW_DLG_FILE_SAVE_GUIDE || dlg_id == FW_DLG_FILE_EXPORT_PDF ||
-                       dlg_id == FW_DLG_FILE_CLIP_EXPORT);
+                       dlg_id == FW_DLG_FILE_CLIP_EXPORT || dlg_id == FW_DLG_FILE_AREXX_SAVE);
         const char *title =
             dlg_id == FW_DLG_FILE_SAVE ? "Save Document" :
             dlg_id == FW_DLG_FILE_SAVE_DOCX ? "Save As DOCX" :
@@ -183,6 +188,7 @@ static void open_file_dlg(FwApp *app, int dlg_id, const char *init_dir, const ch
             dlg_id == FW_DLG_FILE_IMPORT_TABLE ? "Import Table / Spreadsheet" :
             dlg_id == FW_DLG_FILE_CLIP_IMPORT ? "Load Clipboard File" :
             dlg_id == FW_DLG_FILE_CLIP_EXPORT ? "Save Clipboard File" :
+            dlg_id == FW_DLG_FILE_AREXX_SAVE ? "Save ARexx Macro" :
             dlg_id == FW_DLG_FILE_ILBM ? "Insert Graphic (ILBM/PNG/BMP/GIF/DT)" :
             dlg_id == FW_DLG_FILE_FONT ? "Open Font" : "Select File";
         int rc = app->on_file_dialog(app, is_save, title, init_dir, chosen, sizeof(chosen));
@@ -797,16 +803,93 @@ int fw_exec_command(FwApp *app, int cmd_id)
         case FW_CMD_OUTLINE_PROMOTE: fw_doc_outline_step(&app->doc, -1); app->layout.dirty = 1; break;
         case FW_CMD_OUTLINE_DEMOTE:  fw_doc_outline_step(&app->doc, 1);  app->layout.dirty = 1; break;
         case FW_CMD_AREXX_OTHER: open_file_dlg(app, FW_DLG_FILE_AREXX, app->prefs.macro_drawer, ""); break;
+        case FW_CMD_AREXX_CONSOLE:
+            app->dlg_id = FW_DLG_AREXX_CONSOLE;
+            app->dlg_buf1[0] = '\0';
+            if (app->arexx_log_count > 8) app->arexx_log_scroll = app->arexx_log_count - 8;
+            else app->arexx_log_scroll = 0;
+            break;
+        case FW_CMD_AREXX_REC_TOGGLE:
+            if (app->arexx_rec_active) fw_arexx_record_stop(app);
+            else fw_arexx_record_start(app);
+            break;
+        case FW_CMD_AREXX_REC_PLAY: {
+            char rep[128] = "";
+            int arc = fw_arexx_record_play(app, rep, sizeof(rep));
+            fw_arexx_log_add(app, "RECORDPLAY", arc, rep);
+            fw_ui_set_status(app, "%s", rep);
+            break;
+        }
+        case FW_CMD_AREXX_REC_SAVE:
+            open_file_dlg(app, FW_DLG_FILE_AREXX_SAVE, app->prefs.macro_drawer, "RecordedMacro.rexx");
+            break;
         case FW_CMD_AREXX_M1: case FW_CMD_AREXX_M2: case FW_CMD_AREXX_M3:
         case FW_CMD_AREXX_M4: case FW_CMD_AREXX_M5: {
             char spath[256], rep[128] = "";
+            int arc;
             snprintf(spath, sizeof(spath), "%s/AMacro_%d.rexx", app->prefs.macro_drawer, cmd_id - FW_CMD_AREXX_M1 + 1);
-            fw_arexx_run_script(app, spath, rep, sizeof(rep));
+            arc = fw_arexx_dispatch_file(app, spath, rep, sizeof(rep));
+            fw_arexx_log_add(app, spath, arc, rep);
             fw_ui_set_status(app, "%s", rep);
             break;
         }
         default:
             return 0;
+    }
+    if (app->arexx_rec_active) {
+        switch (cmd_id) {
+            case FW_CMD_UNDO:            fw_arexx_record_cmd(app, "UNDO"); break;
+            case FW_CMD_CUT:             fw_arexx_record_cmd(app, "CUT"); break;
+            case FW_CMD_COPY:            fw_arexx_record_cmd(app, "COPY"); break;
+            case FW_CMD_PASTE:           fw_arexx_record_cmd(app, "PASTE"); break;
+            case FW_CMD_PASTE_PLAIN:     fw_arexx_record_cmd(app, "PASTEPLAIN"); break;
+            case FW_CMD_PASTE_STYLE:     fw_arexx_record_cmd(app, "PASTESTYLE"); break;
+            case FW_CMD_PASTE_TABLE:     fw_arexx_record_cmd(app, "PASTETABLE"); break;
+            case FW_CMD_PASTE_SMART:     fw_arexx_record_cmd(app, "PASTESMART"); break;
+            case FW_CMD_COPY_APPEND:     fw_arexx_record_cmd(app, "COPYAPPEND"); break;
+            case FW_CMD_CUT_APPEND:      fw_arexx_record_cmd(app, "CUTAPPEND"); break;
+            case FW_CMD_SELECT_ALL:      fw_arexx_record_cmd(app, "SELECTALL"); break;
+            case FW_CMD_INSERT_DATE:     fw_arexx_record_cmd(app, "INSERTDATE"); break;
+            case FW_CMD_INSERT_TIME:     fw_arexx_record_cmd(app, "INSERTTIME"); break;
+            case FW_CMD_INSERT_PAGENO:   fw_arexx_record_cmd(app, "INSERTPAGENO"); break;
+            case FW_CMD_INSERT_PB:       fw_arexx_record_cmd(app, "INSERTPAGEBREAK"); break;
+            case FW_CMD_REMOVE_PB:       fw_arexx_record_cmd(app, "REMOVEPAGEBREAK"); break;
+            case FW_CMD_STYLE_NORMAL:    fw_arexx_record_cmd(app, "STYLE NORMAL"); break;
+            case FW_CMD_STYLE_BOLD:      fw_arexx_record_cmd(app, "STYLE BOLD"); break;
+            case FW_CMD_STYLE_ITALIC:    fw_arexx_record_cmd(app, "STYLE ITALIC"); break;
+            case FW_CMD_STYLE_UNDER:     fw_arexx_record_cmd(app, "STYLE UNDERLINE"); break;
+            case FW_CMD_STYLE_DBLUNDER:  fw_arexx_record_cmd(app, "STYLE DBLUNDER"); break;
+            case FW_CMD_STYLE_STRIKE:    fw_arexx_record_cmd(app, "STYLE STRIKE"); break;
+            case FW_CMD_ALIGN_LEFT:      fw_arexx_record_cmd(app, "ALIGN LEFT"); break;
+            case FW_CMD_ALIGN_CENTER:    fw_arexx_record_cmd(app, "ALIGN CENTER"); break;
+            case FW_CMD_ALIGN_RIGHT:     fw_arexx_record_cmd(app, "ALIGN RIGHT"); break;
+            case FW_CMD_ALIGN_FULL:      fw_arexx_record_cmd(app, "ALIGN FULL"); break;
+            case FW_CMD_SPACE_SINGLE:    fw_arexx_record_cmd(app, "SPACING 1"); break;
+            case FW_CMD_SPACE_15:        fw_arexx_record_cmd(app, "SPACING 1.5"); break;
+            case FW_CMD_SPACE_DOUBLE:    fw_arexx_record_cmd(app, "SPACING 2"); break;
+            case FW_CMD_COPY_RULER:      fw_arexx_record_cmd(app, "COPYRULER"); break;
+            case FW_CMD_PASTE_RULER:     fw_arexx_record_cmd(app, "PASTERULER"); break;
+            case FW_CMD_SORT_ASC:        fw_arexx_record_cmd(app, "SORT ASC"); break;
+            case FW_CMD_SORT_DESC:       fw_arexx_record_cmd(app, "SORT DESC"); break;
+            case FW_CMD_OUTLINE_PROMOTE: fw_arexx_record_cmd(app, "OUTLINE PROMOTE"); break;
+            case FW_CMD_OUTLINE_DEMOTE:  fw_arexx_record_cmd(app, "OUTLINE DEMOTE"); break;
+            case FW_CMD_VIEW_FIT_WIDTH:  fw_arexx_record_cmd(app, "VIEW FITWIDTH"); break;
+            case FW_CMD_VIEW_FIT_PAGE:   fw_arexx_record_cmd(app, "VIEW FITPAGE"); break;
+            case FW_CMD_VIEW_100:        fw_arexx_record_cmd(app, "VIEW 100"); break;
+            case FW_CMD_VIEW_150:        fw_arexx_record_cmd(app, "VIEW 150"); break;
+            case FW_CMD_FONT_SERIF:      fw_arexx_record_cmd(app, "FONT SoftSerif"); break;
+            case FW_CMD_FONT_SANS:       fw_arexx_record_cmd(app, "FONT SoftSans"); break;
+            case FW_CMD_FONT_TOPAZ:      fw_arexx_record_cmd(app, "FONT Topaz"); break;
+            case FW_CMD_FONT_COURIER:    fw_arexx_record_cmd(app, "FONT Courier"); break;
+            case FW_CMD_SIZE_8:          fw_arexx_record_cmd(app, "FONTSIZE 8"); break;
+            case FW_CMD_SIZE_10:         fw_arexx_record_cmd(app, "FONTSIZE 10"); break;
+            case FW_CMD_SIZE_12:         fw_arexx_record_cmd(app, "FONTSIZE 12"); break;
+            case FW_CMD_SIZE_14:         fw_arexx_record_cmd(app, "FONTSIZE 14"); break;
+            case FW_CMD_SIZE_18:         fw_arexx_record_cmd(app, "FONTSIZE 18"); break;
+            case FW_CMD_SIZE_24:         fw_arexx_record_cmd(app, "FONTSIZE 24"); break;
+            case FW_CMD_SIZE_36:         fw_arexx_record_cmd(app, "FONTSIZE 36"); break;
+            default: break;
+        }
     }
     app->dirty_render = 1;
     fw_ui_sync_chrome(app);
@@ -1051,6 +1134,34 @@ static void handle_dlg_hit(FwApp *app, int param)
             fw_clip_clear(app);
             app->dlg_sel_idx = 0;
         }
+    } else if (app->dlg_id == FW_DLG_AREXX_CONSOLE) {
+        if (param == 1 && app->dlg_buf1[0]) {
+            char rep[192] = "";
+            int arc = fw_arexx_exec(app, app->dlg_buf1, rep, sizeof(rep));
+            fw_arexx_log_add(app, app->dlg_buf1, arc, rep);
+            fw_ui_set_status(app, "ARexx RC=%d%s%s", arc, rep[0] ? ": " : "", rep);
+            app->dlg_buf1[0] = '\0';
+            fw_ui_sync_chrome(app);
+        } else if (param == 3 && app->arexx_log_scroll > 0) {
+            app->arexx_log_scroll--;
+        } else if (param == 4 && app->arexx_log_scroll + 8 < app->arexx_log_count) {
+            app->arexx_log_scroll++;
+        } else if (param == 5) {
+            fw_exec_command(app, FW_CMD_AREXX_REC_TOGGLE);
+        } else if (param == 6) {
+            fw_exec_command(app, FW_CMD_AREXX_REC_PLAY);
+        } else if (param == 7) {
+            open_file_dlg(app, FW_DLG_FILE_AREXX_SAVE, app->prefs.macro_drawer, "RecordedMacro.rexx");
+        } else if (param == 8) {
+            app->arexx_log_count = 0;
+            app->arexx_log_scroll = 0;
+        } else if (param >= 100 && param - 100 < app->arexx_log_count) {
+            fw_strlcpy(app->dlg_buf1, app->arexx_log[param - 100].cmd, sizeof(app->dlg_buf1));
+        } else if (param >= 201 && param <= 205) {
+            fw_exec_command(app, FW_CMD_AREXX_M1 + (param - 201));
+        } else if (param == 206) {
+            open_file_dlg(app, FW_DLG_FILE_AREXX, app->prefs.macro_drawer, "");
+        }
     }
     app->dirty_render = 1;
 }
@@ -1280,6 +1391,8 @@ void fw_ui_key_down(FwApp *app, int ch, int special_key, int shift, int ctrl, in
             case 'v': fw_exec_command(app, FW_CMD_PASTE); return;
             case 'h': fw_exec_command(app, FW_CMD_PASTE_SPECIAL); return;
             case 'y': fw_exec_command(app, FW_CMD_CLIP_MANAGER); return;
+            case 'd': fw_exec_command(app, FW_CMD_AREXX_CONSOLE); return;
+            case 'm': fw_exec_command(app, FW_CMD_AREXX_OTHER); return;
             case 'a': fw_exec_command(app, FW_CMD_SELECT_ALL); return;
             case 'b': fw_exec_command(app, FW_CMD_STYLE_BOLD); return;
             case 'i': fw_exec_command(app, FW_CMD_STYLE_ITALIC); return;
@@ -1312,9 +1425,18 @@ void fw_ui_key_down(FwApp *app, int ch, int special_key, int shift, int ctrl, in
         case FW_KEY_F4: if (alt) fw_exec_command(app, FW_CMD_APPLY_STYLE_0 + 8); return;
         case FW_KEY_F5: fw_exec_command(app, FW_CMD_STATS); return;
         case FW_KEY_F7: fw_exec_command(app, FW_CMD_SPELLER); return;
-        case FW_KEY_RETURN:    fw_doc_split_para(&app->doc); app->layout.dirty = 1; app->dirty_render = 1; return;
-        case FW_KEY_BACKSPACE: fw_doc_backspace(&app->doc);  app->layout.dirty = 1; app->dirty_render = 1; return;
-        case FW_KEY_DELETE:    fw_doc_delete_char(&app->doc); app->layout.dirty = 1; app->dirty_render = 1; return;
+        case FW_KEY_RETURN:
+            fw_doc_split_para(&app->doc);
+            if (app->arexx_rec_active) fw_arexx_record_cmd(app, "NEWLINE");
+            app->layout.dirty = 1; app->dirty_render = 1; return;
+        case FW_KEY_BACKSPACE:
+            fw_doc_backspace(&app->doc);
+            if (app->arexx_rec_active) fw_arexx_record_cmd(app, "BACKSPACE");
+            app->layout.dirty = 1; app->dirty_render = 1; return;
+        case FW_KEY_DELETE:
+            fw_doc_delete_char(&app->doc);
+            if (app->arexx_rec_active) fw_arexx_record_cmd(app, "DELETE");
+            app->layout.dirty = 1; app->dirty_render = 1; return;
         case FW_KEY_TAB:       fw_doc_insert_char(&app->doc, '\t'); app->layout.dirty = 1; app->dirty_render = 1; return;
         case FW_KEY_PGUP:      if (app->cur_page > 0) app->cur_page--; app->dirty_render = 1; return;
         case FW_KEY_PGDN:      if (app->cur_page + 1 < app->layout.page_count) app->cur_page++; app->dirty_render = 1; return;
@@ -1348,6 +1470,12 @@ void fw_ui_key_down(FwApp *app, int ch, int special_key, int shift, int ctrl, in
 
     if (ch >= 32 && ch < 127) {
         fw_doc_insert_char(&app->doc, (char)ch);
+        if (app->arexx_rec_active) {
+            char tcmd[16];
+            if (ch == '"') fw_strlcpy(tcmd, "TYPE \"\"\"\"", sizeof(tcmd));
+            else snprintf(tcmd, sizeof(tcmd), "TYPE \"%c\"", (char)ch);
+            fw_arexx_record_cmd(app, tcmd);
+        }
         app->layout.dirty = 1;
         app->dirty_render = 1;
     }

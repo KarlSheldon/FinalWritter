@@ -44,12 +44,16 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
   - **Inline UK English Spell Checker** backed by `Dictionaries/English_UK.dict` (**72,804** words derived from `wbritish`/SCOWL with explicit US-only spelling rejection, US→UK direct suggestions such as `color→colour` / `center→centre` / `gray→grey`, transposition/core tiebreakers, single-allocation arena loader for 68060 speed, and `User.dict` overrides; see `Dictionaries/DICT_LICENSE.txt` and sample `Documents/UKSpellDemo.fw`).
   - Underlines spelling mistakes and US-only spellings directly beneath the baseline with a crisp **red wavy squiggle** (`0xFFD81818`).
   - Two selectable modes: **Live (while working)** (default ON) or **Manual (check after working)** — switch via **Extras → Live Spell Check (UK)**, **Extras → Check Spelling Inline**, **Extras → Clear Spell Marks**, **Project → Preferences → UK Spell**, or the clickable **`UK:Live` / `UK:Man` / `UK:Chk`** status-bar badge. Persists via `LIVE_SPELL` in `Prefs/AiWiter.prefs`.
-  - Built-in Speller dialog (`F7`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `WBFONT`, `EXPORTPDF`, `EXPORTDOCX`, `EXPORTODT`, `EXPORTRTF`, `EXPORTHTML`, `EXPORTMD`, `EXPORTGUIDE`, `EXPORTCSV`, `IMPORT`, `IMPORTTEXT`, `IMPORTGFX`, `IMPORTTABLE`, `COPYAPPEND`, `CUTAPPEND`, `COPYAS`, `PASTEPLAIN`, `PASTESTYLE`, `PASTETABLE`, `PASTESMART`, `CLIPUNIT`, `COPYUNIT`, `PASTEUNIT`, `CLIPINFO`, `CLIPHIST`, `CLIPPASTEHIST`, `CLIPPIN`, `CLIPDELHIST`, `CLIPCLEARHIST`, `CLIPMANAGER`, `CLIPCOPYTEXT`, `CLIPGETTEXT`, `CLIPIMPORT`, `CLIPEXPORT`, `CLIPCLEAR`, `DPI`, `VIEW`, `TOOLBAR`, `LIVESPELL`, `CHECKINLINE`, `CLEARSPELL`, `AMacro_1`–`AMacro_5`, and `--arexx`).
+  - Built-in Speller dialog (`F7`), Thesaurus synonym lookup, and **Full AmigaOS ARexx Support**:
+    - Native `rexxsyslib.library` v36+ public host port (`AIWITER.1`..`.99`, or custom `--arexx-port` / `PORTNAME=` ToolType) wired directly into the Intuition `Wait()` loop, with `RXCOMM` dispatch, `OPTIONS RESULTS` (`CreateArgstring` when `rc == 0 && RXFF_RESULT`), `SetRexxVar`/`GetRexxVar` stem variables (via `-lamiga`), and async outbound script dispatch to RexxMast.
+    - **Built-in ARexx script interpreter** (for CLI `--arexx`, host builds, `vamos`, and OS setups without RexxMast): nested comments, `;` clauses, `OPTIONS RESULTS`/`FAILAT`, `SAY`, `EXIT`, `PARSE VAR`, variables & compound stems, expressions, built-in string/math functions, `IF/THEN/ELSE`, and `DO`/`END` loops with `LEAVE`/`ITERATE`.
+    - **~115 ARexx commands** across Host/Session, Document/Files/Merge/Prefs, Cursor/Selection/Text Queries, Sections, Tables (`INSERTTABLE`/`SETCELL`/`GETCELL`), Typography/Styles/Outline/Fonts, Page Setup, Vector Graphics, Enhanced Clipboard, View/Toolbars, Speller/Thesaurus, and Macro Recording.
+    - **ARexx Console & Macro Manager** (`R-Amiga+D`, clickable **`RX`/`REC`** status-bar badge, `--arexx-console`) with quick `M1`–`M5` buttons, `Run File…`, `Cmd:` execute box, scrollable RC-colored log, and **Macro Recorder** (`Record`/`Stop Rec`, `Play Rec`, `Save Rec…`, coalescing consecutive typing). Includes upgraded `AMacro_1`–`AMacro_5.rexx` and `BuildReport.rexx`.
 
 ## Building
 
 ```sh
-# Run host regression tests (14/14) + generate assets & Workbench icons
+# Run host regression tests (15/15) + generate assets & Workbench icons
 make host-test icon
 
 # Cross-compile Amiga 68060 executable + icons + support assets
@@ -98,6 +102,9 @@ AiWiter --export-txt out.txt doc.fw           Export plain ASCII
 AiWiter --export-ftxt out.ftxt doc.fw         Export Amiga IFF FTXT
 AiWiter --merge c.csv out.txt tpl.fw          Run Print Merge
 AiWiter --arexx script.rexx doc.fw            Execute ARexx script
+AiWiter --arexx-cmd "CMD ..." doc.fw          Run single ARexx command (up to 8x)
+AiWiter --arexx-port <name>                   Custom ARexx port base name
+AiWiter --arexx-console doc.fw                Open ARexx Console & Macro Manager
 AiWiter --version                             Show version and target info
 AiWiter --help                                Show CLI help
 ```
@@ -116,6 +123,7 @@ AiWiter --help                                Show CLI help
 - `TABBEDBARS=YES|NO`
 - `LIVESPELL=YES|NO`
 - `CLIPUNIT=0..9`
+- `PORTNAME=AIWITER`
 - `WINMENU=YES|NO`
 - `DOCDRAWER=Documents`
 - `GFXDRAWER=ClipArt`

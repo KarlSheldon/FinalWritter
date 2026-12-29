@@ -1602,11 +1602,91 @@ def main():
     arexx_dir = os.path.join(root, "ARexx")
     os.makedirs(arexx_dir, exist_ok=True)
     macros = {
-        "AMacro_1.rexx": "/* Insert Dated Signature */\nADDRESS 'AIWITER.1'\nNEWLINE\nTYPE \"Signed on \"\nINSERTDATE\nNEWLINE\nTYPE \"-- Amiga 68060 User\"\n",
-        "AMacro_2.rexx": "/* Format Headline */\nADDRESS 'AIWITER.1'\nAPPLYSTYLE Headline\nALIGN CENTER\n",
-        "AMacro_3.rexx": "/* Export PostScript */\nADDRESS 'AIWITER.1'\nEXPORTPS output.ps\n",
-        "AMacro_4.rexx": "/* Document Statistics */\nADDRESS 'AIWITER.1'\nSTATISTICS\n",
-        "AMacro_5.rexx": "/* Run Spell Check */\nADDRESS 'AIWITER.1'\nSPELLCHECK\n",
+        "AMacro_1.rexx": (
+            "/* Insert Dated Signature */\n"
+            "ADDRESS 'AIWITER.1'\n"
+            "OPTIONS RESULTS\n"
+            "LOCKGUI\n"
+            "MOVECURSOR DOCEND\n"
+            "NEWLINE\n"
+            "TYPE \"Signed on \"\n"
+            "INSERTDATE\n"
+            "NEWLINE\n"
+            "TYPE \"-- Amiga 68060 User\"\n"
+            "UNLOCKGUI\n"
+            "STATUS \"Signature inserted\"\n"
+        ),
+        "AMacro_2.rexx": (
+            "/* Format Headline */\n"
+            "ADDRESS 'AIWITER.1'\n"
+            "OPTIONS RESULTS\n"
+            "APPLYSTYLE Headline\n"
+            "ALIGN CENTER\n"
+            "COLOR BLUE\n"
+            "STATUS \"Headline formatted\"\n"
+        ),
+        "AMacro_3.rexx": (
+            "/* Export PostScript & Report */\n"
+            "ADDRESS 'AIWITER.1'\n"
+            "OPTIONS RESULTS\n"
+            "EXPORTPS output.ps\n"
+            "IF RC = 0 THEN STATUS \"Exported output.ps\"\n"
+        ),
+        "AMacro_4.rexx": (
+            "/* Document Statistics (Stem Query) */\n"
+            "ADDRESS 'AIWITER.1'\n"
+            "OPTIONS RESULTS\n"
+            "STATISTICS STEM ST\n"
+            "msg = 'Pages=' || ST.PAGES || ' Words=' || ST.WORDS || ' Gfx=' || ST.GRAPHICS\n"
+            "SAY msg\n"
+            "STATUS msg\n"
+        ),
+        "AMacro_5.rexx": (
+            "/* Run UK English Spell Check */\n"
+            "ADDRESS 'AIWITER.1'\n"
+            "OPTIONS RESULTS\n"
+            "SPELLCOUNT\n"
+            "cnt = RESULT\n"
+            "IF cnt > 0 THEN DO\n"
+            "  CHECKINLINE\n"
+            "  SAY 'Found ' || cnt || ' spelling issue(s)'\n"
+            "  STATUS 'Spell issues: ' || cnt\n"
+            "END\n"
+            "ELSE DO\n"
+            "  SAY 'Spell check OK'\n"
+            "  STATUS 'Spell check OK'\n"
+            "END\n"
+        ),
+        "BuildReport.rexx": (
+            "/* Build Automated Amiga 68060 Report */\n"
+            "ADDRESS 'AIWITER.1'\n"
+            "OPTIONS RESULTS\n"
+            "LOCKGUI\n"
+            "NEW\n"
+            "APPLYSTYLE Headline\n"
+            "ALIGN CENTER\n"
+            "TYPE \"AiWiter Automated ARexx Report\"\n"
+            "NEWLINE\n"
+            "APPLYSTYLE \"Body Text\"\n"
+            "ALIGN LEFT\n"
+            "INSERTTABLE 4 3\n"
+            "SETCELL 1 1 \"Item\"\n"
+            "SETCELL 1 2 \"Target\"\n"
+            "SETCELL 1 3 \"Status\"\n"
+            "DO i = 1 TO 3\n"
+            "  row = i + 1\n"
+            "  'SETCELL ' || row || ' 1 \"Task ' || i || '\"'\n"
+            "  'SETCELL ' || row || ' 2 \"68060\"'\n"
+            "  'SETCELL ' || row || ' 3 \"OK\"'\n"
+            "END\n"
+            "DRAWBOX 720 3600 4680 420 BLUE 0\n"
+            "STATISTICS STEM ST\n"
+            "GETCURSOR STEM CR\n"
+            "UNLOCKGUI\n"
+            "msg = 'Report built: ' || ST.WORDS || ' words, ' || ST.GRAPHICS || ' gfx (P' || CR.PAGE || ')'\n"
+            "SAY msg\n"
+            "STATUS msg\n"
+        ),
     }
     for name, content in macros.items():
         with open(os.path.join(arexx_dir, name), "w") as f:
