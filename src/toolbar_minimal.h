@@ -1,5 +1,5 @@
-#ifndef FINALWRITTER_TOOLBAR_MINIMAL_H
-#define FINALWRITTER_TOOLBAR_MINIMAL_H
+#ifndef AIWITER_TOOLBAR_MINIMAL_H
+#define AIWITER_TOOLBAR_MINIMAL_H
 
 /* Clean-room toolbar.library v47.1 ABI header and m68k inline LVO wrappers.
  * Matches KarlSheldon/AI-X libs/aminet/toolbar_lib.c & ndk/include_ext/libraries/toolbar.h.
@@ -340,4 +340,4 @@ static inline void fw_tb_RefreshWindowChrome(struct Library *base, struct Window
 
 #endif /* __AMIGA__ */
 
-#endif /* FINALWRITTER_TOOLBAR_MINIMAL_H */
+#endif /* AIWITER_TOOLBAR_MINIMAL_H */

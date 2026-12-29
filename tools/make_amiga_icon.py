@@ -64,10 +64,10 @@ def draw_fw_icon(w=48, h=36, selected=False):
     # Text lines on sheet
     for ry in (11, 15, 19, 23):
         _line(px, w, h, 9, ry, 25 if ry != 23 else 20, ry, 1)
-    # Mini "FW" badge
-    glyph_F = ["#####", "#    ", "#### ", "#    ", "#    "]
+    # Mini "AW" badge
+    glyph_A = [" ### ", "#   #", "#####", "#   #", "#   #"]
     glyph_W = ["#   #", "#   #", "# # #", "## ##", "#   #"]
-    for ry, row in enumerate(glyph_F):
+    for ry, row in enumerate(glyph_A):
         for rx, ch in enumerate(row):
             if ch == '#':
                 px[(4 + ry) * w + (9 + rx)] = 3
@@ -147,7 +147,7 @@ def write_disk_object(out_path, do_type, w, h, pixels_norm, pixels_sel, tooltype
 
 
 def main():
-    out_tool = sys.argv[1] if len(sys.argv) > 1 else "build/amiga/FinalWritter.info"
+    out_tool = sys.argv[1] if len(sys.argv) > 1 else "build/amiga/AiWiter.info"
     drawer_root = sys.argv[2] if len(sys.argv) > 2 else "support"
 
     write_disk_object(
@@ -159,6 +159,9 @@ def main():
             "WIDTH=800",
             "HEIGHT=600",
             "TOOLBAR=YES",
+            "ACTIONBAR=YES",
+            "FORMATBAR=YES",
+            "DRAWBAR=YES",
             "WINMENU=YES",
             "DOCDRAWER=Documents",
             "GFXDRAWER=ClipArt",

@@ -6,9 +6,9 @@
 
 static void print_help(void)
 {
-    printf("FinalWritter %s (%s) - Amiga 68060 Word Processor (Final Copy II)\n", FW_VERSION, FW_DATE);
-    printf("Usage: FinalWritter [options] [document]\n");
-    printf("Screen Options (Final Copy II compatible):\n");
+    printf("AiWiter %s (%s) - Amiga 68060 Word Processor\n", FW_VERSION, FW_DATE);
+    printf("Usage: AiWiter [options] [document]\n");
+    printf("Screen & Toolbar Options:\n");
     printf("  -WB                 Open on Workbench public screen (default)\n");
     printf("  -CL, --rtg          Open custom CyberGraphX RTG screen\n");
     printf("  -CN, --aga          Open custom native AGA screen\n");
@@ -17,6 +17,9 @@ static void print_help(void)
     printf("  --zoom <mode>       Zoom percent 25..400, fit-width, or fit-page\n");
     printf("  --dpi <dpi>         Display DPI (72, 96, 120, 144)\n");
     printf("  --no-toolbar        Use built-in fallback toolbars instead of toolbar.library\n");
+    printf("  --hide-action-bar   Start with Action Toolbar hidden\n");
+    printf("  --hide-format-bar   Start with Format Toolbar hidden\n");
+    printf("  --hide-draw-bar     Start with Drawing Toolbar hidden\n");
     printf("Batch / Export / Scripting Options:\n");
     printf("  --dump <out.ppm>    Render WYSIWYG workspace framebuffer to PPM file\n");
     printf("  --stats             Print document statistics\n");
@@ -57,6 +60,9 @@ int main(int argc, char **argv)
             else if (strcmp(a, "--rtg") == 0) app.opts.display_mode = FW_DISP_RTG;
             else if (strcmp(a, "--aga") == 0) app.opts.display_mode = FW_DISP_AGA;
             else if (strcmp(a, "--no-toolbar") == 0) app.opts.use_toolbar = 0;
+            else if (strcmp(a, "--hide-action-bar") == 0) app.opts.hide_tb_action = 1;
+            else if (strcmp(a, "--hide-format-bar") == 0) app.opts.hide_tb_format = 1;
+            else if (strcmp(a, "--hide-draw-bar") == 0) app.opts.hide_tb_draw = 1;
             else if (strcmp(a, "--width") == 0 && i + 1 < argc) app.opts.req_width = atoi(argv[++i]);
             else if (strcmp(a, "--height") == 0 && i + 1 < argc) app.opts.req_height = atoi(argv[++i]);
             else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) {
@@ -105,13 +111,17 @@ int main(int argc, char **argv)
         }
     }
 
+    if (app.opts.hide_tb_action) app.prefs.show_tb_action = 0;
+    if (app.opts.hide_tb_format) app.prefs.show_tb_format = 0;
+    if (app.opts.hide_tb_draw)   app.prefs.show_tb_draw   = 0;
+
     if (app.opts.init_dpi_x > 0) app.prefs.screen_dpi_x = app.opts.init_dpi_x;
     if (app.opts.init_dpi_y > 0) app.prefs.screen_dpi_y = app.opts.init_dpi_y;
     if (app.opts.init_fit_mode != FW_FIT_NONE) app.fit_mode = app.opts.init_fit_mode;
     else if (app.opts.init_zoom >= 25 && app.opts.init_zoom <= 400) app.zoom_pct = app.opts.init_zoom;
 
     if (app.opts.batch_version) {
-        printf("FinalWritter %s (%s) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB / TTF-OTF-IF)\n",
+        printf("AiWiter %s (%s) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB / TTF-OTF-IF)\n",
                FW_VERSION, FW_DATE);
         fw_app_free(&app);
         return 0;
@@ -127,7 +137,7 @@ int main(int argc, char **argv)
     for (i = 0; i < app.opts.extra_font_count; i++) {
         int fid = fw_fonts_open_file(app.opts.extra_fonts[i]);
         if (fid < 0) {
-            fprintf(stderr, "FinalWritter: failed to load font '%s'\n", app.opts.extra_fonts[i]);
+            fprintf(stderr, "AiWiter: failed to load font '%s'\n", app.opts.extra_fonts[i]);
         }
     }
 
@@ -152,12 +162,12 @@ int main(int argc, char **argv)
 
     if (app.opts.input_file) {
         if (!fw_load_document_auto(&app.doc, app.opts.input_file, err, sizeof(err))) {
-            fprintf(stderr, "FinalWritter: %s\n", err);
+            fprintf(stderr, "AiWiter: %s\n", err);
             fw_app_free(&app);
             return 10;
         }
     } else {
-        fw_doc_insert_text(&app.doc, "Welcome to FinalWritter 1.0");
+        fw_doc_insert_text(&app.doc, "Welcome to AiWiter 1.0");
         fw_doc_select_all(&app.doc);
         fw_doc_apply_style(&app.doc, 2);
         fw_doc_clear_sel(&app.doc);
@@ -165,8 +175,8 @@ int main(int argc, char **argv)
         fw_doc_split_para(&app.doc);
         fw_doc_apply_style(&app.doc, 1);
         fw_doc_insert_text(&app.doc,
-            "Clean-room Amiga 68060 word processor modeled on SoftWood Final Copy II, "
-            "using toolbar.library v47 window menus and docked toolbars.");
+            "Amiga 68060 word processor with toolbar.library v47 window menus, "
+            "configurable top toolbars, outline fonts, PDF/DOCX/RTF export, and WYSIWYG layout.");
         app.doc.modified = 0;
     }
 

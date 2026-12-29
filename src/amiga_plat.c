@@ -27,7 +27,7 @@
 #include <string.h>
 
 /* Embedded AmigaDOS version & stack cookies */
-const char fw_ver_cookie[]   = "$VER: FinalWritter " FW_VERSION " (" FW_DATE ") Amiga 68060 (toolbar.library RTG/AGA)";
+const char fw_ver_cookie[]   = "$VER: AiWiter " FW_VERSION " (" FW_DATE ") Amiga 68060 (toolbar.library RTG/AGA)";
 const char fw_stack_cookie[] = "$STACK:262144";
 unsigned long __stack = 262144;
 
@@ -38,7 +38,7 @@ struct Library       *CyberGfxBase  = NULL;
 struct Library       *ToolbarBase   = NULL;
 struct Library       *AslBase       = NULL;
 
-/* Complete 8-menu Final Copy II / FinalWritter menu strip */
+/* Complete 9-menu AiWiter menu strip */
 static struct NewMenu fw_newmenu[] = {
     { NM_TITLE, (STRPTR)"Project", 0, 0, 0, 0 },
     { NM_ITEM,  (STRPTR)"New",             (STRPTR)"N", 0, 0, (APTR)FW_CMD_NEW },
@@ -102,6 +102,14 @@ static struct NewMenu fw_newmenu[] = {
     { NM_ITEM,  (STRPTR)"Header",          0,           0, 0, (APTR)FW_CMD_SEC_HEADER },
     { NM_ITEM,  (STRPTR)"Footer",          0,           0, 0, (APTR)FW_CMD_SEC_FOOTER },
     { NM_ITEM,  (STRPTR)"Cycle Rulers",    0,           0, 0, (APTR)FW_CMD_CYCLE_RULER },
+
+    { NM_TITLE, (STRPTR)"Toolbars", 0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Action Toolbar",  0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)FW_CMD_TOGGLE_TB_ACTION },
+    { NM_ITEM,  (STRPTR)"Format Toolbar",  0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)FW_CMD_TOGGLE_TB_FORMAT },
+    { NM_ITEM,  (STRPTR)"Drawing Toolbar", 0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)FW_CMD_TOGGLE_TB_DRAW },
+    { NM_ITEM,  NM_BARLABEL,               0, 0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Show All Toolbars", 0, 0, 0, (APTR)FW_CMD_TB_SHOW_ALL },
+    { NM_ITEM,  (STRPTR)"Hide All Toolbars", 0, 0, 0, (APTR)FW_CMD_TB_HIDE_ALL },
 
     { NM_TITLE, (STRPTR)"Text", 0, 0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Open Font...",    (STRPTR)"=", 0, 0, (APTR)FW_CMD_FONT_OPEN },
@@ -169,7 +177,7 @@ typedef struct FwAmigaCtx {
     APTR           vi;
     struct Menu   *menu_strip;
     APTR           tb_top;
-    APTR           tb_left;
+    int            last_tb_action_vis;
     int            is_rtg;
     int            own_screen;
     uint8_t       *chunky_buf;
@@ -287,6 +295,12 @@ int fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs)
             }
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"TOOLBAR");
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_toolbar = 0;
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"ACTIONBAR");
+            if (val && MatchToolValue(val, (STRPTR)"NO")) opts->hide_tb_action = 1;
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"FORMATBAR");
+            if (val && MatchToolValue(val, (STRPTR)"NO")) opts->hide_tb_format = 1;
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"DRAWBAR");
+            if (val && MatchToolValue(val, (STRPTR)"NO")) opts->hide_tb_draw = 1;
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"WINMENU");
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_winmenu = 0;
             if (prefs) {
@@ -342,6 +356,30 @@ int fw_plat_file_dialog(FwApp *app, int save_mode, const char *title,
     return res;
 }
 
+static void sync_toolbar_menu_checks(FwApp *app, FwAmigaCtx *ctx)
+{
+    struct Menu *m;
+    if (!ctx || !ctx->menu_strip) return;
+    if (ctx->window && !ToolbarBase) ClearMenuStrip(ctx->window);
+    for (m = ctx->menu_strip; m; m = m->NextMenu) {
+        struct MenuItem *mi;
+        for (mi = m->FirstItem; mi; mi = mi->NextItem) {
+            int cmd = (int)(uintptr_t)GTMENUITEM_USERDATA(mi);
+            if (cmd == FW_CMD_TOGGLE_TB_ACTION) {
+                if (app->prefs.show_tb_action) mi->Flags |= CHECKED;
+                else mi->Flags &= (UWORD)~CHECKED;
+            } else if (cmd == FW_CMD_TOGGLE_TB_FORMAT) {
+                if (app->prefs.show_tb_format) mi->Flags |= CHECKED;
+                else mi->Flags &= (UWORD)~CHECKED;
+            } else if (cmd == FW_CMD_TOGGLE_TB_DRAW) {
+                if (app->prefs.show_tb_draw) mi->Flags |= CHECKED;
+                else mi->Flags &= (UWORD)~CHECKED;
+            }
+        }
+    }
+    if (ctx->window && !ToolbarBase) ResetMenuStrip(ctx->window, ctx->menu_strip);
+}
+
 static void sync_chrome_cb(FwApp *app)
 {
     FwAmigaCtx *ctx = (FwAmigaCtx *)app->plat_ctx;
@@ -349,9 +387,11 @@ static void sync_chrome_cb(FwApp *app)
     snprintf(ctx->title_buf, sizeof(ctx->title_buf), "%.120s - %s%s",
              app->doc.filename, fw_section_name(app->doc.active_sec),
              app->doc.modified ? " *" : "");
-    SetWindowTitles(ctx->window, (CONST_STRPTR)ctx->title_buf, (CONST_STRPTR)"FinalWritter 1.0 (Amiga 68060)");
+    SetWindowTitles(ctx->window, (CONST_STRPTR)ctx->title_buf, (CONST_STRPTR)"AiWiter 1.0 (Amiga 68060)");
+    sync_toolbar_menu_checks(app, ctx);
     if (ToolbarBase && ctx->tb_top) {
         struct TagItem t[2];
+        int want_vis = app->prefs.show_tb_action ? 1 : 0;
         t[0].ti_Tag = TBT_Checked; t[1].ti_Tag = TAG_DONE; t[1].ti_Data = 0;
         t[0].ti_Data = (app->doc.cur_attr.style_flags & FW_STYLE_BOLD) ? 1 : 0;
         fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_top, FW_CMD_STYLE_BOLD, t);
@@ -359,16 +399,15 @@ static void sync_chrome_cb(FwApp *app)
         fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_top, FW_CMD_STYLE_ITALIC, t);
         t[0].ti_Data = (app->doc.cur_attr.style_flags & FW_STYLE_UNDERLINE) ? 1 : 0;
         fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_top, FW_CMD_STYLE_UNDER, t);
-    }
-    if (ToolbarBase && ctx->tb_left) {
-        struct TagItem t[2];
-        int tool_cmds[7] = { FW_CMD_TOOL_TEXT, FW_CMD_TOOL_SELECT, FW_CMD_TOOL_LINE,
-                             FW_CMD_TOOL_ORTHO, FW_CMD_TOOL_BOX, FW_CMD_TOOL_OVAL, FW_CMD_TOOL_CROP };
-        int k;
-        t[0].ti_Tag = TBT_Checked; t[1].ti_Tag = TAG_DONE; t[1].ti_Data = 0;
-        for (k = 0; k < 7; k++) {
-            t[0].ti_Data = (app->doc.active_tool == k) ? 1 : 0;
-            fw_tb_SetTileAttrsA(ToolbarBase, ctx->tb_left, (ULONG)tool_cmds[k], t);
+        if (ctx->last_tb_action_vis != want_vis) {
+            fw_tb_SetVisible(ToolbarBase, ctx->window, TB_DOCK_TOP, (ULONG)want_vis);
+            fw_tb_RefreshWindowChrome(ToolbarBase, ctx->window);
+            ctx->last_tb_action_vis = want_vis;
+            app->win_w = ctx->window->Width - ctx->window->BorderLeft - ctx->window->BorderRight;
+            app->win_h = ctx->window->Height - ctx->window->BorderTop - ctx->window->BorderBottom;
+            if (app->win_w < 320) app->win_w = 320;
+            if (app->win_h < 200) app->win_h = 200;
+            app->dirty_render = 1;
         }
     }
 }
@@ -428,26 +467,11 @@ static void setup_toolbar_library(FwApp *app, FwAmigaCtx *ctx)
         add_tile(ctx->tb_top, FW_CMD_ZOOM_OUT,     0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_ZOOMOUT, "Zoom Out");
         add_tile(ctx->tb_top, FW_CMD_ZOOM_IN,      0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_ZOOMIN,  "Zoom In");
         fw_tb_AttachWindow(ToolbarBase, ctx->window, ctx->tb_top, TB_DOCK_TOP);
-    }
-
-    /* Left docked drawing palette (13 tiles <= TB_MAX_TILES=24) */
-    tags[0].ti_Data = TB_DOCK_LEFT;
-    ctx->tb_left = fw_tb_CreateA(ToolbarBase, tags);
-    if (ctx->tb_left) {
-        add_tile(ctx->tb_left, FW_CMD_TOOL_TEXT,   TBF_TOGGLE | TBF_CHECKED, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_TEXTTOOL), "Text Tool");
-        add_tile(ctx->tb_left, FW_CMD_TOOL_SELECT, TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_SELECT), "Select Graphic");
-        add_tile(ctx->tb_left, FW_CMD_TOOL_LINE,   TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_LINE),   "Line Tool");
-        add_tile(ctx->tb_left, FW_CMD_TOOL_ORTHO,  TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_ORTHO),  "Ortho Line");
-        add_tile(ctx->tb_left, FW_CMD_TOOL_BOX,    TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_BOX),    "Box Tool");
-        add_tile(ctx->tb_left, FW_CMD_TOOL_OVAL,   TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_OVAL),   "Oval Tool");
-        add_tile(ctx->tb_left, FW_CMD_TOOL_CROP,   TBF_TOGGLE, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_CROP),   "Crop Tool");
-        add_tile(ctx->tb_left, 0,                  TBF_SEPARATOR, TBG_NONE, NULL, NULL);
-        add_tile(ctx->tb_left, FW_CMD_INSERT_ILBM, 0, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_ILBM),  "Insert ILBM");
-        add_tile(ctx->tb_left, FW_CMD_GFX_FRONT,   0, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_FRONT), "Bring Front");
-        add_tile(ctx->tb_left, FW_CMD_GFX_BACK,    0, TBG_ARGB32, fw_get_toolbar_icon(FW_ICON_BACK),  "Send Back");
-        add_tile(ctx->tb_left, 0,                  TBF_SEPARATOR, TBG_NONE, NULL, NULL);
-        add_tile(ctx->tb_left, FW_CMD_PAGE_SETUP,  0, TBG_BUILTIN, (APTR)(uintptr_t)TBI_PREFS, "Page Setup");
-        fw_tb_AttachWindow(ToolbarBase, ctx->window, ctx->tb_left, TB_DOCK_LEFT);
+        ctx->last_tb_action_vis = 1;
+        if (!app->prefs.show_tb_action) {
+            fw_tb_SetVisible(ToolbarBase, ctx->window, TB_DOCK_TOP, 0);
+            ctx->last_tb_action_vis = 0;
+        }
     }
 
     fw_tb_RefreshWindowChrome(ToolbarBase, ctx->window);
@@ -536,7 +560,7 @@ int fw_plat_run_gui(FwApp *app)
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((CONST_STRPTR)"intuition.library", 39);
     GadToolsBase = OpenLibrary((CONST_STRPTR)"gadtools.library", 37);
     if (!GfxBase || !IntuitionBase || !GadToolsBase) {
-        fprintf(stderr, "FinalWritter requires AmigaOS 3.1+ graphics/intuition/gadtools libraries\n");
+        fprintf(stderr, "AiWiter requires AmigaOS 3.1+ graphics/intuition/gadtools libraries\n");
         goto cleanup;
     }
     CyberGfxBase = OpenLibrary((CONST_STRPTR)CYBERGFXNAME, 40);
@@ -570,7 +594,7 @@ int fw_plat_run_gui(FwApp *app)
             ULONG ad = fw_cgx_GetCyberIDAttr(CyberGfxBase, CYBRIDATTR_DEPTH, mode_id);
             ctx.screen = OpenScreenTags(NULL,
                 SA_Width, aw, SA_Height, ah, SA_Depth, ad, SA_DisplayID, mode_id,
-                SA_Title, (ULONG)"FinalWritter 1.0 (Amiga 68060 RTG)",
+                SA_Title, (ULONG)"AiWiter 1.0 (Amiga 68060 RTG)",
                 SA_ShowTitle, TRUE, SA_AutoScroll, TRUE, TAG_DONE);
             if (ctx.screen) { ctx.own_screen = 1; ctx.is_rtg = 1; req_w = (int)aw; req_h = (int)ah - ctx.screen->BarHeight - 2; }
         }
@@ -594,7 +618,7 @@ int fw_plat_run_gui(FwApp *app)
         req_w = 640; req_h = lace ? 480 : 240;
         ctx.screen = OpenScreenTags(NULL,
             SA_Width, req_w, SA_Height, lace ? 512 : 256, SA_Depth, 3,
-            SA_DisplayID, mode_id, SA_Title, (ULONG)"FinalWritter 1.0 (Amiga 68060 AGA)",
+            SA_DisplayID, mode_id, SA_Title, (ULONG)"AiWiter 1.0 (Amiga 68060 AGA)",
             SA_ShowTitle, TRUE, TAG_DONE);
         if (ctx.screen) {
             ctx.own_screen = 1;
@@ -712,7 +736,6 @@ int fw_plat_run_gui(FwApp *app)
 cleanup:
     if (ctx.window && ToolbarBase) {
         if (ctx.tb_top) { fw_tb_DetachWindow(ToolbarBase, ctx.window, TB_DOCK_TOP); fw_tb_Dispose(ToolbarBase, ctx.tb_top); }
-        if (ctx.tb_left) { fw_tb_DetachWindow(ToolbarBase, ctx.window, TB_DOCK_LEFT); fw_tb_Dispose(ToolbarBase, ctx.tb_left); }
         fw_tb_SetWindowMenu(ToolbarBase, ctx.window, NULL, FALSE);
     }
     if (ctx.window) {

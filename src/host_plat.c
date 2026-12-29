@@ -89,7 +89,7 @@ int fw_plat_file_dialog(FwApp *app, int save_mode, const char *title,
 int fw_plat_run_gui(FwApp *app)
 {
     fw_render(app);
-    printf("FinalWritter host build: rendered %dx%d frame (use --dump <out.ppm> to inspect).\n",
+    printf("AiWiter host build: rendered %dx%d frame (use --dump <out.ppm> to inspect).\n",
            app->win_w, app->win_h);
     return 0;
 }

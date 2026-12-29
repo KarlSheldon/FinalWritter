@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Classic Amiga Workbench 3.1 / Final Copy II palette */
+/* Classic Amiga Workbench 3.1 palette */
 #define COL_CHROME     0xFFAEAEAEU
 #define COL_CHROME_DK  0xFF8C8C8CU
 #define COL_HILITE     0xFFFFFFFFU
@@ -520,7 +520,7 @@ void fw_app_init(FwApp *app)
     app->dirty_render = 1;
     app->caret_visible = 1;
     fw_strlcpy(app->dlg_dir, ".", sizeof(app->dlg_dir));
-    fw_ui_set_status(app, "Ready - FinalWritter %s (Amiga 68060)", FW_VERSION);
+    fw_ui_set_status(app, "Ready - AiWiter %s (Amiga 68060)", FW_VERSION);
 }
 
 void fw_app_free(FwApp *app)
@@ -649,7 +649,7 @@ static void render_cmd_strip(FwApp *app, int y)
     }
     x += 4;
 
-    /* 4 Justification selectors (drawn as tiny horizontal line bars like Final Copy II!) */
+    /* 4 Justification selectors */
     for (i = 0; i < 4; i++) {
         int act = (cp->fmt.align == i);
         int ln;
@@ -724,7 +724,7 @@ static void render_cmd_strip(FwApp *app, int y)
     }
 }
 
-static void render_left_palette(FwApp *app, int x, int y, int h)
+static void render_draw_toolbar(FwApp *app, int y)
 {
     static const struct { int icon; int cmd; int tool; } tools[] = {
         { FW_ICON_TEXTTOOL,  FW_CMD_TOOL_TEXT,   FW_TOOL_TEXT },
@@ -741,22 +741,22 @@ static void render_left_palette(FwApp *app, int x, int y, int h)
         { -1, 0, -1 },
         { FW_ICON_PAGESETUP, FW_CMD_PAGE_SETUP,  -1 }
     };
-    int cy = y + 4, i;
-    draw_bevel(app, x, y, 30, h, 0, COL_CHROME);
+    int x = 4, i;
+    draw_bevel(app, 0, y, app->win_w, 28, 0, COL_CHROME);
     for (i = 0; i < (int)(sizeof(tools) / sizeof(tools[0])); i++) {
         if (tools[i].icon < 0) {
-            fill_rect(app, x + 4, cy + 2, 22, 1, COL_SHADOW);
-            fill_rect(app, x + 4, cy + 3, 22, 1, COL_HILITE);
-            cy += 7;
+            fill_rect(app, x + 2, y + 4, 1, 20, COL_SHADOW);
+            fill_rect(app, x + 3, y + 4, 1, 20, COL_HILITE);
+            x += 7;
             continue;
         }
-        if (cy + 24 > y + h) break;
+        if (x + 24 > app->win_w) break;
         {
             int act = (tools[i].tool >= 0 && app->doc.active_tool == tools[i].tool);
-            draw_bevel(app, x + 3, cy, 24, 22, act, act ? COL_BLUE_LT : COL_CHROME);
-            draw_icon(app, tools[i].icon, x + 7, cy + 3);
-            add_hit(app, x + 3, cy, 24, 22, 1, tools[i].cmd);
-            cy += 25;
+            draw_bevel(app, x, y + 3, 24, 22, act, act ? COL_BLUE_LT : COL_CHROME);
+            draw_icon(app, tools[i].icon, x + 4, y + 6);
+            add_hit(app, x, y + 3, 24, 22, 1, tools[i].cmd);
+            x += 26;
         }
     }
 }
@@ -1078,7 +1078,7 @@ static void render_status_bar(FwApp *app, int y)
     draw_text_ui(app, x + 4, y + 7, buf, COL_BLACK, 11);
     x += 82;
 
-    /* Page navigation buttons matching Final Writer 4 screenshot */
+    /* Page navigation buttons */
     draw_bevel(app, x, y + 3, 20, 16, 0, COL_CHROME); draw_text_ui(app, x + 3, y + 7, "|<", COL_BLACK, 2);
     add_hit(app, x, y + 3, 20, 16, 3, 1); x += 21;
     draw_bevel(app, x, y + 3, 16, 16, 0, COL_CHROME); draw_text_ui(app, x + 5, y + 7, "<", COL_BLACK, 1);
@@ -1141,7 +1141,7 @@ static void render_status_bar(FwApp *app, int y)
 static void render_dialog(FwApp *app)
 {
     int dw = 420, dh = 260, dx, dy, i;
-    const char *title = "FinalWritter";
+    const char *title = "AiWiter";
     if (app->dlg_id == FW_DLG_NONE) return;
     if (dw > app->win_w - 40) dw = app->win_w - 40;
     if (dh > app->win_h - 40) dh = app->win_h - 40;
@@ -1167,7 +1167,7 @@ static void render_dialog(FwApp *app)
         case FW_DLG_PRINT:           title = "Print / Export Document"; break;
         case FW_DLG_STYLES:          title = "Styles Manager"; break;
         case FW_DLG_PREFS:           title = "Preferences"; break;
-        case FW_DLG_ABOUT:           title = "About FinalWritter"; break;
+        case FW_DLG_ABOUT:           title = "About AiWiter"; break;
         case FW_DLG_HELP:            title = "Quick Reference (F1)"; break;
         case FW_DLG_GOTO:            title = "Go To Page"; break;
         case FW_DLG_MERGE_FIELD:     title = "Insert Merge Field"; break;
@@ -1324,14 +1324,14 @@ static void render_dialog(FwApp *app)
         draw_text_ui(app, dx + dw / 2 - 8, dy + dh - 27, "OK", COL_BLACK, 2);
         add_hit(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 4, 99);
     } else if (app->dlg_id == FW_DLG_ABOUT) {
-        draw_text_ui(app, dx + 26, dy + 40, "FinalWritter 1.0 (Amiga 68060)", COL_BLUE, 44);
-        draw_text_ui(app, dx + 26, dy + 64, "Clean-room Final Copy II Word Processor", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 40, "AiWiter 1.0 (Amiga 68060)", COL_BLUE, 44);
+        draw_text_ui(app, dx + 26, dy + 64, "Motorola 68060 Amiga Word Processor", COL_BLACK, 44);
         draw_text_ui(app, dx + 26, dy + 88, "Target: AmigaOS 3.1+ MC68060 + FPU", COL_BLACK, 44);
         draw_text_ui(app, dx + 26, dy + 110, app->native_toolbar_active
             ? "UI: toolbar.library v47 Window Menus"
             : "UI: GadTools Menus + Built-in Toolbars", COL_GREEN, 44);
         draw_text_ui(app, dx + 26, dy + 134, "Fonts: TrueType, OpenType CFF, Intellifont", COL_BLACK, 44);
-        draw_text_ui(app, dx + 26, dy + 156, "Formats: IFF SWRT, FTXT, ILBM, RTF, PS", COL_BLACK, 44);
+        draw_text_ui(app, dx + 26, dy + 156, "Formats: SWRT, PDF, DOCX, RTF, FTXT, PS", COL_BLACK, 44);
         draw_text_ui(app, dx + 26, dy + 180, "Compiled with m68k-amigaos-gcc -m68060", COL_SHADOW, 44);
         draw_bevel(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 0, COL_CHROME);
         draw_text_ui(app, dx + dw / 2 - 8, dy + dh - 27, "OK", COL_BLACK, 2);
@@ -1373,7 +1373,7 @@ void fw_app_apply_fit_zoom(FwApp *app)
 {
     const FwPageSetup *s;
     int32_t pw_dp, ph_dp;
-    int top_tb_h, left_tb_w, ruler_h, vruler_w;
+    int top_tb_h, cmd_h, draw_h, left_tb_w, ruler_h, vruler_w;
     int avail_w, avail_h;
     int dpi_x, dpi_y;
     int zw, zh, target;
@@ -1385,12 +1385,14 @@ void fw_app_apply_fit_zoom(FwApp *app)
     if (pw_dp < 720) pw_dp = 6120;
     if (ph_dp < 720) ph_dp = 7920;
 
-    top_tb_h = app->native_toolbar_active ? 0 : 28;
-    left_tb_w = app->native_toolbar_active ? 0 : 30;
+    top_tb_h = (!app->native_toolbar_active && app->prefs.show_tb_action) ? 28 : 0;
+    cmd_h = app->prefs.show_tb_format ? 26 : 0;
+    draw_h = app->prefs.show_tb_draw ? 28 : 0;
+    left_tb_w = 0;
     ruler_h = app->prefs.ruler_mode > 0 ? 20 : 0;
     vruler_w = app->prefs.ruler_mode == 2 ? 20 : 0;
     avail_w = app->win_w - (left_tb_w + vruler_w) - 14 - 36;
-    avail_h = app->win_h - (top_tb_h + 26 + ruler_h) - 22 - 12 - 36;
+    avail_h = app->win_h - (top_tb_h + cmd_h + draw_h + ruler_h) - 22 - 12 - 36;
     if (avail_w < 64) avail_w = 64;
     if (avail_h < 64) avail_h = 64;
 
@@ -1406,16 +1408,18 @@ void fw_app_apply_fit_zoom(FwApp *app)
 
 void fw_render(FwApp *app)
 {
-    int top_tb_h = app->native_toolbar_active ? 0 : 28;
-    int left_tb_w = app->native_toolbar_active ? 0 : 30;
+    int top_tb_h = (!app->native_toolbar_active && app->prefs.show_tb_action) ? 28 : 0;
     int cmd_y = top_tb_h;
-    int cmd_h = 26;
+    int cmd_h = app->prefs.show_tb_format ? 26 : 0;
+    int draw_y = cmd_y + cmd_h;
+    int draw_h = app->prefs.show_tb_draw ? 28 : 0;
+    int ruler_y = draw_y + draw_h;
     int ruler_h = app->prefs.ruler_mode > 0 ? 20 : 0;
     int vruler_w = app->prefs.ruler_mode == 2 ? 20 : 0;
     int status_h = 22;
     int sb_w = 14, sb_h = 12;
-    int canvas_x = left_tb_w + vruler_w;
-    int canvas_y = cmd_y + cmd_h + ruler_h;
+    int canvas_x = vruler_w;
+    int canvas_y = ruler_y + ruler_h;
     int canvas_w = app->win_w - canvas_x - sb_w;
     int canvas_h = app->win_h - canvas_y - status_h - sb_h;
     const FwPageSetup *s = &app->doc.setup;
@@ -1477,7 +1481,7 @@ void fw_render(FwApp *app)
     set_clip(app, canvas_x, canvas_y, canvas_x + canvas_w, canvas_y + canvas_h);
     fill_rect(app, canvas_x, canvas_y, canvas_w, canvas_h, COL_PASTE);
 
-    /* Paper sheet with page tab "1" & section tab "Main" (matching Final Writer 4!) */
+    /* Paper sheet with page tab and section tab */
     fill_rect(app, px + 5, py + 5, page_w_px, page_h_px, 0xFF424852U);
     snprintf(ptab, sizeof(ptab), "%d", (int)(app->cur_page + s->first_page_num));
     draw_bevel(app, px, py - 15, 36, 16, 0, COL_CHROME);
@@ -1580,14 +1584,18 @@ void fw_render(FwApp *app)
 
     /* Chrome strips (always cleanly drawn over pasteboard edges) */
     set_clip(app, 0, 0, app->win_w, app->win_h);
-    if (!app->native_toolbar_active) {
+    if (!app->native_toolbar_active && app->prefs.show_tb_action) {
         render_top_toolbar(app, 0);
-        render_left_palette(app, 0, cmd_y + cmd_h, app->win_h - (cmd_y + cmd_h) - status_h);
     }
-    render_cmd_strip(app, cmd_y);
+    if (app->prefs.show_tb_format) {
+        render_cmd_strip(app, cmd_y);
+    }
+    if (app->prefs.show_tb_draw) {
+        render_draw_toolbar(app, draw_y);
+    }
     if (ruler_h > 0) {
-        if (vruler_w > 0) draw_bevel(app, left_tb_w, cmd_y + cmd_h, vruler_w, ruler_h, 0, COL_CHROME);
-        render_rulers(app, canvas_x, cmd_y + cmd_h, canvas_w, canvas_y, canvas_h + sb_h);
+        if (vruler_w > 0) draw_bevel(app, 0, ruler_y, vruler_w, ruler_h, 0, COL_CHROME);
+        render_rulers(app, canvas_x, ruler_y, canvas_w, canvas_y, canvas_h + sb_h);
     }
 
     /* Scrollbars */

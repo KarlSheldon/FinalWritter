@@ -466,6 +466,30 @@ int fw_exec_command(FwApp *app, int cmd_id)
         case FW_CMD_SEC_HEADER:  app->doc.active_sec = FW_SEC_HEADER; app->doc.cur_para = 0; app->doc.cur_col = 0; app->doc.sel_active = 0; break;
         case FW_CMD_SEC_FOOTER:  app->doc.active_sec = FW_SEC_FOOTER; app->doc.cur_para = 0; app->doc.cur_col = 0; app->doc.sel_active = 0; break;
         case FW_CMD_CYCLE_RULER: app->prefs.ruler_mode = (uint8_t)((app->prefs.ruler_mode + 1) % 3); break;
+        case FW_CMD_TOGGLE_TB_ACTION:
+            app->prefs.show_tb_action = !app->prefs.show_tb_action;
+            fw_ui_set_status(app, "Action Toolbar: %s", app->prefs.show_tb_action ? "Shown" : "Hidden");
+            break;
+        case FW_CMD_TOGGLE_TB_FORMAT:
+            app->prefs.show_tb_format = !app->prefs.show_tb_format;
+            fw_ui_set_status(app, "Format Toolbar: %s", app->prefs.show_tb_format ? "Shown" : "Hidden");
+            break;
+        case FW_CMD_TOGGLE_TB_DRAW:
+            app->prefs.show_tb_draw = !app->prefs.show_tb_draw;
+            fw_ui_set_status(app, "Drawing Toolbar: %s", app->prefs.show_tb_draw ? "Shown" : "Hidden");
+            break;
+        case FW_CMD_TB_SHOW_ALL:
+            app->prefs.show_tb_action = 1;
+            app->prefs.show_tb_format = 1;
+            app->prefs.show_tb_draw   = 1;
+            fw_ui_set_status(app, "All toolbars shown");
+            break;
+        case FW_CMD_TB_HIDE_ALL:
+            app->prefs.show_tb_action = 0;
+            app->prefs.show_tb_format = 0;
+            app->prefs.show_tb_draw   = 0;
+            fw_ui_set_status(app, "All toolbars hidden");
+            break;
 
         case FW_CMD_FONT_SERIF:   a.font_id = FW_FONT_SOFTSERIF; fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT); app->layout.dirty = 1; break;
         case FW_CMD_FONT_SANS:    a.font_id = FW_FONT_SOFTSANS;  fw_doc_apply_attr_to_sel(&app->doc, &a, FW_AMASK_FONT); app->layout.dirty = 1; break;
@@ -1062,7 +1086,7 @@ void fw_ui_key_down(FwApp *app, int ch, int special_key, int shift, int ctrl, in
         case FW_KEY_PGDN:      if (app->cur_page + 1 < app->layout.page_count) app->cur_page++; app->dirty_render = 1; return;
         case FW_KEY_HOME:      fw_doc_move_cursor(&app->doc, FW_MOVE_LINE_START, shift); app->dirty_render = 1; return;
         case FW_KEY_END:       fw_doc_move_cursor(&app->doc, FW_MOVE_LINE_END, shift); app->dirty_render = 1; return;
-        /* Final Copy II Appendix A Cursor Key Combos */
+        /* Extended Cursor Key Combos */
         case FW_KEY_LEFT:
             if (ctrl && alt) fw_doc_move_cursor(&app->doc, FW_MOVE_LINE_START, shift);
             else if (ctrl)   fw_doc_move_cursor(&app->doc, FW_MOVE_WORD_LEFT, shift);

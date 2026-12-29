@@ -1,4 +1,4 @@
-# FinalWritter 1.0 (Clean-room Final Copy II for Amiga 68060)
+# AiWiter 1.0 (Amiga 68060 Word Processor)
 # Native AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB) + Host builds
 
 CROSS    ?= m68k-amigaos-gcc
@@ -12,7 +12,7 @@ CORE_SRC  := src/doc.c src/layout.c src/outline_font.c src/ilbm.c src/io_formats
              src/export_docs.c src/spell.c src/arexx.c src/render.c src/ui.c
 AMIGA_SRC := $(CORE_SRC) src/amiga_plat.c src/main.c
 HOST_SRC  := $(CORE_SRC) src/host_plat.c src/main.c
-TEST_SRC  := $(CORE_SRC) src/host_plat.c tests/test_finalwritter.c
+TEST_SRC  := $(CORE_SRC) src/host_plat.c tests/test_aiwiter.c
 
 HDRS := src/fw.h src/font_data.h src/outline_font.h src/toolbar_minimal.h src/cgx_minimal.h
 
@@ -20,30 +20,30 @@ HDRS := src/fw.h src/font_data.h src/outline_font.h src/toolbar_minimal.h src/cg
 
 all: amiga
 
-host: build/host/finalwritter
+host: build/host/aiwiter
 
-build/host/finalwritter: $(HOST_SRC) $(HDRS)
+build/host/aiwiter: $(HOST_SRC) $(HDRS)
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_FLAGS) -Isrc $(HOST_SRC) -lm -o $@
 
-build/host/test_finalwritter: $(TEST_SRC) $(HDRS)
+build/host/test_aiwiter: $(TEST_SRC) $(HDRS)
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_FLAGS) -Isrc $(TEST_SRC) -lm -o $@
 
-host-test: assets build/host/test_finalwritter
-	./build/host/test_finalwritter
+host-test: assets build/host/test_aiwiter
+	./build/host/test_aiwiter
 
-amiga: build/amiga/FinalWritter
+amiga: build/amiga/AiWiter
 
-build/amiga/FinalWritter: $(AMIGA_SRC) $(HDRS)
+build/amiga/AiWiter: $(AMIGA_SRC) $(HDRS)
 	@mkdir -p build/amiga
 	$(CROSS) $(AMIGA_FLAGS) -Isrc -noixemul $(AMIGA_SRC) -lm -o $@
 
-icon: build/amiga/FinalWritter.info
+icon: build/amiga/AiWiter.info
 
-build/amiga/FinalWritter.info: tools/make_amiga_icon.py
+build/amiga/AiWiter.info: tools/make_amiga_icon.py
 	@mkdir -p build/amiga support
-	python3 tools/make_amiga_icon.py build/amiga/FinalWritter.info support
+	python3 tools/make_amiga_icon.py build/amiga/AiWiter.info support
 
 assets:
 	@mkdir -p support

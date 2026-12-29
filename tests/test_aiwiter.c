@@ -72,7 +72,7 @@ static void test_layout_and_pagination(void)
     fw_layout_init(&lay);
     doc.setup.columns = 2;
     for (i = 0; i < 6; i++) {
-        fw_doc_insert_text(&doc, "FinalWritter performs proportional word wrapping with full justification and soft hyphenation across snaking columns. ");
+        fw_doc_insert_text(&doc, "AiWiter performs proportional word wrapping with full justification and soft hyphenation across snaking columns. ");
     }
     doc.secs[FW_SEC_BODY].paras[0].fmt.align = FW_ALIGN_FULL;
     doc.secs[FW_SEC_BODY].paras[0].fmt.hyphen_on = 1;
@@ -428,6 +428,82 @@ static void test_scaling_pdf_docx_rtf(void)
     printf("PASS: scaling (25-400%%, Fit, DPI, AGA, HScroll), PDF 1.4, DOCX OOXML, enhanced RTF, ARexx\n");
 }
 
+static void test_top_toolbars_and_toggles(void)
+{
+    FwApp app;
+    FwPrefs p1, p2;
+    char rep[128];
+    int base_h;
+
+    fw_app_init(&app);
+    app.win_w = 800;
+    app.win_h = 600;
+    app.native_toolbar_active = 0;
+
+    /* Default: all 3 top toolbars visible, vertical ruler only (no side toolbar!) */
+    assert(app.prefs.show_tb_action == 1);
+    assert(app.prefs.show_tb_format == 1);
+    assert(app.prefs.show_tb_draw == 1);
+    fw_render(&app);
+    assert(app.canvas_x == 20);
+    assert(app.canvas_y == 28 + 26 + 28 + 20);
+    base_h = app.canvas_h;
+
+    /* Hide Action Toolbar (-28 px) */
+    fw_exec_command(&app, FW_CMD_TOGGLE_TB_ACTION);
+    assert(app.prefs.show_tb_action == 0);
+    fw_render(&app);
+    assert(app.canvas_y == 26 + 28 + 20);
+    assert(app.canvas_h == base_h + 28);
+
+    /* Hide Format Toolbar (-26 px) */
+    fw_exec_command(&app, FW_CMD_TOGGLE_TB_FORMAT);
+    assert(app.prefs.show_tb_format == 0);
+    fw_render(&app);
+    assert(app.canvas_y == 28 + 20);
+    assert(app.canvas_h == base_h + 28 + 26);
+
+    /* Hide Drawing Toolbar (-28 px) */
+    fw_exec_command(&app, FW_CMD_TOGGLE_TB_DRAW);
+    assert(app.prefs.show_tb_draw == 0);
+    fw_render(&app);
+    assert(app.canvas_y == 20);
+    assert(app.canvas_h == base_h + 28 + 26 + 28);
+
+    /* Show All & Hide All */
+    fw_exec_command(&app, FW_CMD_TB_SHOW_ALL);
+    fw_render(&app);
+    assert(app.canvas_y == 102);
+    assert(app.canvas_h == base_h);
+
+    fw_exec_command(&app, FW_CMD_TB_HIDE_ALL);
+    fw_render(&app);
+    assert(app.canvas_y == 20);
+
+    /* ARexx TOOLBAR commands */
+    assert(fw_arexx_exec(&app, "TOOLBAR ALL ON", rep, sizeof(rep)) == 0);
+    assert(app.prefs.show_tb_action && app.prefs.show_tb_format && app.prefs.show_tb_draw);
+    assert(fw_arexx_exec(&app, "TOOLBAR DRAW OFF", rep, sizeof(rep)) == 0);
+    assert(app.prefs.show_tb_draw == 0 && app.prefs.show_tb_action == 1 && app.prefs.show_tb_format == 1);
+    assert(fw_arexx_exec(&app, "TOOLBAR FORMAT OFF", rep, sizeof(rep)) == 0);
+    assert(app.prefs.show_tb_format == 0 && app.prefs.show_tb_action == 1);
+    assert(fw_arexx_exec(&app, "TOOLBAR ALL ON", rep, sizeof(rep)) == 0);
+    assert(app.prefs.show_tb_action && app.prefs.show_tb_format && app.prefs.show_tb_draw);
+
+    /* Prefs persistence round-trip for SHOW_TB_* */
+    memset(&p1, 0, sizeof(p1));
+    p1.show_tb_action = 1;
+    p1.show_tb_format = 0;
+    p1.show_tb_draw   = 1;
+    assert(fw_save_prefs(&p1, "/tmp/aiwiter_test_tb.prefs"));
+    memset(&p2, 0, sizeof(p2));
+    assert(fw_load_prefs(&p2, "/tmp/aiwiter_test_tb.prefs"));
+    assert(p2.show_tb_action == 1 && p2.show_tb_format == 0 && p2.show_tb_draw == 1);
+
+    fw_app_free(&app);
+    printf("PASS: 3 stacked top toolbars (zero side toolbar), separate hide/show, prefs, ARexx\n");
+}
+
 int main(void)
 {
     test_doc_editing_and_undo();
@@ -437,6 +513,7 @@ int main(void)
     test_render_dual_toolbar_modes();
     test_outline_fonts();
     test_scaling_pdf_docx_rtf();
-    printf("ALL FINALWRITTER HOST TESTS PASSED!\n");
+    test_top_toolbars_and_toggles();
+    printf("ALL AIWITER HOST TESTS PASSED!\n");
     return 0;
 }

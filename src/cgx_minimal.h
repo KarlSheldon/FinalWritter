@@ -1,5 +1,5 @@
-#ifndef FINALWRITTER_CGX_MINIMAL_H
-#define FINALWRITTER_CGX_MINIMAL_H
+#ifndef AIWITER_CGX_MINIMAL_H
+#define AIWITER_CGX_MINIMAL_H
 
 #include <exec/types.h>
 #include <exec/libraries.h>
@@ -75,4 +75,4 @@ static inline ULONG fw_cgx_WritePixelArray(struct Library *base,
 
 #endif /* __AMIGA__ */
 
-#endif /* FINALWRITTER_CGX_MINIMAL_H */
+#endif /* AIWITER_CGX_MINIMAL_H */

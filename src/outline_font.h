@@ -1,5 +1,5 @@
-#ifndef FINALWRITTER_OUTLINE_FONT_H
-#define FINALWRITTER_OUTLINE_FONT_H
+#ifndef AIWITER_OUTLINE_FONT_H
+#define AIWITER_OUTLINE_FONT_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -53,4 +53,4 @@ int32_t fw_fonts_measure_char_dp(const struct FwTextAttr *a, char ch);
 int32_t fw_fonts_kern_dp(const struct FwTextAttr *a, char prev_ch, char ch);
 int  fw_fonts_render_glyph(const struct FwTextAttr *a, char ch, int zoom_pct, FwGlyphBitmap *out);
 
-#endif /* FINALWRITTER_OUTLINE_FONT_H */
+#endif /* AIWITER_OUTLINE_FONT_H */

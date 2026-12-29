@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Final Copy II Chapter 12 ARexx command processor.
+/* ARexx command processor.
  * Returns ARexx RC values: 0=OK, 5=Warning, 10=Failed, 20=Bad Args, 100=Unknown.
  */
 static void trim_inplace(char *s)
@@ -293,6 +293,33 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         app->prefs.screen_dpi_x = dx;
         app->prefs.screen_dpi_y = dy;
         app->dirty_render = 1;
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "TOOLBAR") == 0) {
+        char which[32] = "", mode[32] = "";
+        int parsed = sscanf(arg, "%31s %31s", which, mode);
+        int set_val = -1; /* -1=toggle, 0=off, 1=on */
+        if (parsed < 2) return 20;
+        if (fw_strcasecmp(mode, "ON") == 0 || fw_strcasecmp(mode, "SHOW") == 0 || strcmp(mode, "1") == 0) set_val = 1;
+        else if (fw_strcasecmp(mode, "OFF") == 0 || fw_strcasecmp(mode, "HIDE") == 0 || strcmp(mode, "0") == 0) set_val = 0;
+        else if (fw_strcasecmp(mode, "TOGGLE") == 0) set_val = -1;
+        else return 20;
+        if (fw_strcasecmp(which, "ACTION") == 0) {
+            app->prefs.show_tb_action = (uint8_t)(set_val < 0 ? !app->prefs.show_tb_action : set_val);
+        } else if (fw_strcasecmp(which, "FORMAT") == 0) {
+            app->prefs.show_tb_format = (uint8_t)(set_val < 0 ? !app->prefs.show_tb_format : set_val);
+        } else if (fw_strcasecmp(which, "DRAW") == 0 || fw_strcasecmp(which, "DRAWING") == 0) {
+            app->prefs.show_tb_draw = (uint8_t)(set_val < 0 ? !app->prefs.show_tb_draw : set_val);
+        } else if (fw_strcasecmp(which, "ALL") == 0) {
+            uint8_t v = (uint8_t)(set_val < 0 ? !(app->prefs.show_tb_action && app->prefs.show_tb_format && app->prefs.show_tb_draw) : set_val);
+            app->prefs.show_tb_action = v;
+            app->prefs.show_tb_format = v;
+            app->prefs.show_tb_draw = v;
+        } else {
+            return 20;
+        }
+        app->dirty_render = 1;
+        fw_ui_sync_chrome(app);
         return 0;
     }
     if (fw_strcasecmp(cmd, "STATISTICS") == 0 || fw_strcasecmp(cmd, "STATS") == 0) {

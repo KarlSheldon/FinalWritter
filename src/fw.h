@@ -1,11 +1,11 @@
-#ifndef FINALWRITTER_FW_H
-#define FINALWRITTER_FW_H
+#ifndef AIWITER_FW_H
+#define AIWITER_FW_H
 
 #include <stddef.h>
 #include <stdint.h>
 #include "outline_font.h"
 
-#define FW_APP_NAME  "FinalWritter"
+#define FW_APP_NAME  "AiWiter"
 #define FW_VERSION   "1.0"
 #define FW_DATE      "29.12.2026"
 
@@ -240,6 +240,11 @@ enum {
     FW_CMD_VIEW_FIT_WIDTH,
     FW_CMD_VIEW_FIT_PAGE,
     FW_CMD_DPI_CYCLE,
+    FW_CMD_TOGGLE_TB_ACTION,
+    FW_CMD_TOGGLE_TB_FORMAT,
+    FW_CMD_TOGGLE_TB_DRAW,
+    FW_CMD_TB_SHOW_ALL,
+    FW_CMD_TB_HIDE_ALL,
 
     /* Text menu (400..449) */
     FW_CMD_FONT_SERIF = 401,
@@ -335,7 +340,7 @@ enum {
     FW_CMD_SELECT_FONT_0 = 850
 };
 
-/* Cursor navigation kinds (Final Copy II Appendix A) */
+/* Extended cursor navigation kinds */
 enum {
     FW_MOVE_CHAR_LEFT = 0,
     FW_MOVE_CHAR_RIGHT,
@@ -455,6 +460,9 @@ typedef struct FwPrefs {
     uint8_t units;
     uint8_t ruler_mode;  /* 0=none, 1=top, 2=both */
     uint8_t show_guides;
+    uint8_t show_tb_action;
+    uint8_t show_tb_format;
+    uint8_t show_tb_draw;
     uint8_t make_backup;
     uint8_t no_icon;
     uint8_t auto_suggest;
@@ -578,6 +586,9 @@ typedef struct FwOptions {
     int  req_height;
     int  use_toolbar;
     int  use_winmenu;
+    int  hide_tb_action;
+    int  hide_tb_format;
+    int  hide_tb_draw;
     int  batch_stats;
     int  batch_spell;
     int  batch_help;
@@ -918,4 +929,4 @@ int  fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs);
 int  fw_plat_file_dialog(FwApp *app, int save_mode, const char *title,
                          const char *init_dir, char *out_path, size_t out_cap);
 
-#endif /* FINALWRITTER_FW_H */
+#endif /* AIWITER_FW_H */

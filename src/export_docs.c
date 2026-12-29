@@ -338,7 +338,7 @@ int fw_export_pdf(const FwDocument *doc, const FwLayout *lay, const char *path, 
         memset(&info, 0, sizeof(info));
         eb_str(&info, "<< /Title (");
         pdf_append_escaped(&info, doc->filename, (int)strlen(doc->filename));
-        eb_str(&info, ") /Creator (FinalWritter " FW_VERSION " Amiga 68060) /Producer (FinalWritter Native PDF 1.4) >>");
+        eb_str(&info, ") /Creator (AiWiter " FW_VERSION " Amiga 68060) /Producer (AiWiter Native PDF 1.4) >>");
         pdf_push_obj(&pdf, &offs, &obj_cnt, &obj_cap, (const char *)info.data, info.len);
         eb_free(&info);
     }
@@ -785,7 +785,7 @@ int fw_export_docx(const FwDocument *doc, const char *path, char *err, size_t er
     static const char *const k_app_xml =
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
         "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">"
-        "<Application>FinalWritter " FW_VERSION " (Amiga 68060)</Application>"
+        "<Application>AiWiter " FW_VERSION " (Amiga 68060)</Application>"
         "</Properties>";
 
     static const char *const k_styles_xml =
@@ -814,7 +814,7 @@ int fw_export_docx(const FwDocument *doc, const char *path, char *err, size_t er
                   "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" "
                   "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>");
     xml_append_escaped(&core, doc->filename, (int)strlen(doc->filename));
-    eb_str(&core, "</dc:title><dc:creator>FinalWritter " FW_VERSION "</dc:creator></cp:coreProperties>");
+    eb_str(&core, "</dc:title><dc:creator>AiWiter " FW_VERSION "</dc:creator></cp:coreProperties>");
 
     eb_str(&hdr, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
                  "<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">");

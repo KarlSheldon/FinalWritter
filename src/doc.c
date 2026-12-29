@@ -143,8 +143,11 @@ void fw_default_prefs(FwPrefs *p)
 {
     memset(p, 0, sizeof(*p));
     p->units           = FW_UNIT_INCH;
-    p->ruler_mode      = 2; /* Top + Side rulers (matching Final Writer / Final Copy II) */
+    p->ruler_mode      = 2; /* Top + Side rulers */
     p->show_guides     = 1;
+    p->show_tb_action  = 1;
+    p->show_tb_format  = 1;
+    p->show_tb_draw    = 1;
     p->make_backup     = 1;
     p->no_icon         = 0;
     p->auto_suggest    = 1;
@@ -661,7 +664,7 @@ void fw_doc_split_para(FwDocument *doc)
     fw_doc_push_undo(doc);
     if (doc->sel_active) fw_doc_delete_selection(doc);
     cur = &sec->paras[doc->cur_para];
-    /* Per Final Copy II Ref 14-7: new paragraph inherits ruler settings of previous paragraph */
+    /* New paragraph inherits ruler settings of previous paragraph */
     np = fw_sec_add_para(sec, doc->cur_para + 1, &cur->fmt);
     cur = &sec->paras[doc->cur_para];
     if (np) {
@@ -890,7 +893,7 @@ void fw_doc_outline_step(FwDocument *doc, int delta)
     fw_doc_apply_style(doc, 4 + lv); /* styles 5..8 = Outline 1..4 */
 }
 
-/* Final Copy II Appendix A Cursor Movement */
+/* Extended Cursor Movement */
 void fw_doc_move_cursor(FwDocument *doc, int move_kind, int extend_sel)
 {
     FwSection *sec = &doc->secs[doc->active_sec];

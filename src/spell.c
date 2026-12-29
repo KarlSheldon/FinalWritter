@@ -7,7 +7,7 @@
 
 static const char *const fw_core_words[] = {
     "a","about","above","across","act","action","active","add","added","address",
-    "advanced","after","again","against","all","allow","almost","also","always",
+    "advanced","after","again","against","aiwiter","all","allow","almost","also","always",
     "amiga","amigaos","among","an","and","another","any","app","application",
     "are","area","arexx","around","as","ask","at","attach","attached","auto",
     "available","back","backup","bar","basic","be","because","been","before",
@@ -25,8 +25,8 @@ static const char *const fw_core_words[] = {
     "drag","draw","drawer","drawing","drive","each","edit","editor","editing",
     "empty","enable","end","engine","english","enter","entry","error","every",
     "example","exec","exit","export","extra","extras","fast","feature","features",
-    "field","fields","file","files","fill","final","finalcopy","finalwritter",
-    "finalwriter","find","first","fixed","flow","font","fonts","footer","for",
+    "field","fields","file","files","fill","final","find","first","fixed","flow",
+    "font","fonts","footer","for",
     "form","format","formatted","formatting","free","from","front","full","function",
     "gadget","general","get","give","global","go","good","graphic","graphics",
     "gray","green","grey","group","guide","guides","hard","hardware","has","have",
@@ -56,7 +56,7 @@ static const char *const fw_core_words[] = {
     "section","select","selected","selection","selector","send","sentence","serif",
     "set","setting","settings","setup","shape","shapes","sheet","short","shortcut",
     "shortcuts","show","side","simple","single","size","small","soft","softsans",
-    "softserif","software","softwood","sort","space","spaced","spacing","special",
+    "softserif","software","sort","space","spaced","spacing","special",
     "spell","speller","spelling","square","standard","start","state","statistics",
     "stats","status","stop","store","strike","strikethrough","string","strip",
     "style","styles","subhead","subscript","suggest","suggestion","suggestions",

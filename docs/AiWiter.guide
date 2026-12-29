@@ -1,13 +1,13 @@
-@database FinalWritter.guide
-@master FinalWritter.guide
-@$VER: FinalWritter.guide 1.0 (29.12.2026)
+@database AiWiter.guide
+@master AiWiter.guide
+@$VER: AiWiter.guide 1.0 (29.12.2026)
 
-@node "Main" "FinalWritter 1.0 — Amiga 68060 Word Processor"
-@{b}FinalWritter 1.0@{ub} (AmigaOS 3.1+ MC68060/FPU)
-Clean-room SoftWood Final Copy II edition using toolbar.library v47.1.
+@node "Main" "AiWiter 1.0 — Amiga 68060 Word Processor"
+@{b}AiWiter 1.0@{ub} (AmigaOS 3.1+ MC68060/FPU)
+Native Amiga 68060 word processor using toolbar.library v47.1.
 
   @{" Overview & Display Modes " link "Display"}
-  @{" Menus & Toolbars         " link "UI"}
+  @{" Menus & Top Toolbars     " link "UI"}
   @{" File Formats & Printing  " link "Formats"}
   @{" ARexx Scripting          " link "ARexx"}
   @{" Cursor & Key Shortcuts   " link "Keys"}
@@ -15,7 +15,7 @@ Clean-room SoftWood Final Copy II edition using toolbar.library v47.1.
 @endnode
 
 @node "Display" "Overview & Display Modes"
-FinalWritter supports three AmigaOS display modes:
+AiWiter supports three AmigaOS display modes:
   * -WB  : Workbench public screen (default)
   * -CL  : Custom CyberGraphX v40+ RTG screen (32/24/16-bit)
   * -CN  : Custom native AGA screen (640x256 / 640x512; 72x36 DPI aspect)
@@ -25,19 +25,23 @@ DPI presets (72/96/120/144/72x36), pure-integer bilinear ILBM scaling,
 and proportional horizontal/vertical scrollbars.
 
 When toolbar.library v47 is installed, menus attach directly to the
-window chrome and the Top & Left toolbars dock natively into the border.
-Without toolbar.library, FinalWritter uses standard GadTools pull-down
-menus and built-in 3D-beveled toolbars automatically.
+window chrome and the Action Toolbar docks natively into the top border.
+Without toolbar.library, AiWiter uses standard GadTools pull-down menus
+and built-in 3D-beveled toolbars automatically.
 @endnode
 
-@node "UI" "Menus & Toolbars"
-All 8 Final Copy II menus are available:
-  Project, Edit, Page, Text, Graphics, Extras, Styles, ARexx.
+@node "UI" "Menus & Top Toolbars"
+All 9 AiWiter menus are available:
+  Project, Edit, Page, Toolbars, Text, Graphics, Extras, Styles, ARexx.
 
-The Formatting Command Strip provides one-click access to Style, Font,
-Size, P/B/I/U, Left/Center/Right/Full justification, Line Spacing,
-Tab Stop alignment (L/R/C/D), Hyphenation, Master Pages (Body/LM/RM),
-and Ruler toggle (None / Top / Top+Side).
+Three horizontal toolbars are stacked at the top of the window (no side
+toolbar):
+  1. Action Toolbar  (28 px): New, Open, Save, Print, Clipboard, B/I/U, Zoom
+  2. Format Toolbar  (26 px): Style, Font, Size, Alignment, Spacing, Tabs
+  3. Drawing Toolbar (28 px): Text/Graphic tools, ILBM, Front/Back, Setup
+
+Use the Toolbars menu to show or hide each toolbar separately, or choose
+Show All Toolbars / Hide All Toolbars.
 @endnode
 
 @node "Formats" "File Formats & Printing"
@@ -56,14 +60,16 @@ and Ruler toggle (None / Top / Top+Side).
 
 @node "ARexx" "ARexx Scripting"
 Execute macro scripts via the ARexx menu (AMacro_1 .. AMacro_5, Other...)
-or from CLI via: FinalWritter --arexx ARexx/AMacro_3.rexx doc.fw
+or from CLI via: AiWiter --arexx ARexx/AMacro_3.rexx doc.fw
 
 Supported commands:
   NEW, OPEN, SAVE, SAVEAS, EXPORTPDF, EXPORTDOCX/SAVEDOCX,
   EXPORTRTF/SAVERTF, EXPORTASCII, EXPORTPS, PRINT, TYPE, NEWLINE,
   DELETE, CUT, COPY, PASTE, SELECTALL, OPENFONT, FONT, FONTSIZE,
   STYLE, ALIGN, SPACING, APPLYSTYLE, FIND, REPLACE, SORT, GOTOPAGE,
-  VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y], STATISTICS, SPELLCHECK, QUIT.
+  VIEW <25..400|FITWIDTH|FITPAGE>, DPI <x> [y],
+  TOOLBAR <ACTION|FORMAT|DRAW|ALL> <ON|OFF|TOGGLE>,
+  STATISTICS, SPELLCHECK, QUIT.
 @endnode
 
 @node "Keys" "Cursor & Keyboard Shortcuts"
@@ -82,6 +88,7 @@ Cursor movement:
 
 @node "CLI" "CLI Options & ToolTypes"
   -WB | -CL | -CN | --rtg | --aga | --width N | --height N | --no-toolbar
+  --hide-action-bar | --hide-format-bar | --hide-draw-bar
   --zoom <25..400|fit-width|fit-page> | --dpi <36..288>
   --font path | --list-fonts | --dump out.ppm | --stats | --spell
   --export-pdf | --export-docx | --save-docx | --export-rtf | --save-rtf
@@ -89,6 +96,6 @@ Cursor movement:
 
 Workbench ToolTypes:
   SCREEN, WIDTH, HEIGHT, ZOOM=25..400|FITWIDTH|FITPAGE, DPI=36..288,
-  TOOLBAR, WINMENU, DOCDRAWER, GFXDRAWER, MACRODRAWER, FONTDRAWER=Fonts,
-  MAKEBACKUP, STACK=262144.
+  TOOLBAR, ACTIONBAR, FORMATBAR, DRAWBAR, WINMENU, DOCDRAWER, GFXDRAWER,
+  MACRODRAWER, FONTDRAWER=Fonts, MAKEBACKUP, STACK=262144.
 @endnode

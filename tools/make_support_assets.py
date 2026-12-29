@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate clean-room FinalWritter support files:
+"""Generate clean-room AiWiter support files:
 - Big-endian IFF FORM ILBM clip art (Sailboat.iff, AmigaCheck.iff)
 - Dictionaries (English.dict, User.dict, Thesaurus.dat)
 - Sample IFF FORM SWRT documents (Welcome.fw, BusinessLetter.fw, MailMergeTemplate.fw) + Contacts.csv
 - ARexx scripts (AMacro_1.rexx .. AMacro_5.rexx)
-- Default Prefs/FinalWritter.prefs
+- Default Prefs/AiWiter.prefs
 """
 import math
 import os
@@ -75,7 +75,7 @@ def write_ilbm(path, w, h, palette, pixels):
 
 
 def make_sailboat_ilbm(path):
-    """Crisp 160x140 sailboat paying tribute to SoftWood Final Copy II R2 screenshot."""
+    """Crisp 160x140 sailboat clip-art illustration."""
     w, h = 160, 140
     pal = [
         (255, 255, 255),  # 0 white bg
@@ -108,7 +108,7 @@ def make_sailboat_ilbm(path):
             if (x * 3 + y * 5) % 41 == 0 and y < 70:
                 put(x, y, 6)
 
-    # Mast (slightly tilted like Final Copy II action sailboat!)
+    # Mast
     line(62, 12, 76, 102, 1, 3)
     # Pennant
     for y in range(12, 22):
@@ -222,7 +222,7 @@ def make_dictionaries(droot):
         "editor","editing","effect","empty","enable","enabled","end","engine","english",
         "enter","entry","error","errors","every","example","exec","exit","export","extra",
         "extras","fast","feature","features","field","fields","file","files","fill","filled",
-        "final","finalcopy","finalwritter","finalwriter","find","first","fixed","flow","font",
+        "aiwiter","final","find","first","fixed","flow","font",
         "fonts","footer","footers","for","form","format","formatted","formatting","free",
         "from","front","full","function","functions","gadget","gadgets","general","get",
         "give","global","go","good","graphic","graphics","gray","green","grey","group",
@@ -252,7 +252,7 @@ def make_dictionaries(droot):
         "scrollbar","search","second","section","select","selected","selection","selector",
         "selectors","send","sentence","serif","set","setting","settings","setup","shape",
         "shapes","sheet","short","shortcut","shortcuts","show","side","simple","single","size",
-        "small","soft","softsans","softserif","software","softwood","sort","space","spaced",
+        "small","soft","softsans","softserif","software","sort","space","spaced",
         "spacing","special","spell","speller","spelling","square","standard","start","state",
         "statistics","stats","status","stop","store","strike","strikethrough","string","strip",
         "style","styles","subhead","subscript","suggest","suggestion","suggestions","summary",
@@ -294,7 +294,7 @@ def make_dictionaries(droot):
         for w in sorted(words):
             f.write(w + "\n")
     with open(os.path.join(droot, "User.dict"), "w") as f:
-        f.write("# FinalWritter User Dictionary\namigaos\nfinalwritter\nrtg\naga\ncybergraphx\n")
+        f.write("# AiWiter User Dictionary\namigaos\naiwiter\nrtg\naga\ncybergraphx\n")
     thes = [
         ("document", "file,manuscript,paper,report,record,draft"),
         ("fast", "quick,rapid,swift,speedy,brisk,nimble"),
@@ -647,7 +647,7 @@ def build_fonts(font_dir):
         )
 
     lic_text = (
-        "FinalWritter 1.0 Bundled Outline Fonts - License Notices\n"
+        "AiWiter 1.0 Bundled Outline Fonts - License Notices\n"
         "=========================================================\n\n"
         "1. LiberationSerif.ttf & LiberationSans.ttf (TrueType)\n"
         "   Also used as outline source for SoftTimes.type/.otag (Intellifont CGI2 v2).\n"
@@ -668,7 +668,7 @@ def write_swrt(path, attrs, styles, sections, graphics=(), setup=None, fonts=())
         setup = (6120, 7920, 0, 1, 0, 0, 540, 540, 540, 540, 300, 300, 240, 1)
     chunks = bytearray()
     chunks += b"SWRT"
-    chunks += iff_chunk(b"FVER", b"FinalWritter 1.0 (IFF:SWRT Amiga 68060)")
+    chunks += iff_chunk(b"FVER", b"AiWiter 1.0 (IFF:SWRT Amiga 68060)")
     pw, ph, land, cols, tp, fp, mt, mb, ml, mr, hh, fh, cg, fpn = setup
     docp = struct.pack(">iiBBBBiiiiiiii", pw, ph, land, cols, tp, fp, mt, mb, ml, mr, hh, fh, cg, fpn)
     chunks += iff_chunk(b"DOCP", docp)
@@ -757,16 +757,16 @@ def main():
     ]
     styles = default_styles()
 
-    p_head = "Welcome to FinalWritter 1.0"
-    p_sub  = "Amiga 68060 Word Processor (Final Copy II Edition)"
-    p_b1   = ("FinalWritter is a clean-room Motorola 68060 word processor modeled on "
-              "SoftWood's classic Final Copy II. It combines window-attached menus and "
-              "docked icon toolbars via toolbar.library v47 with full WYSIWYG page "
-              "layout, rulers, styles, graphics, spell checking, and ARexx scripting.")
+    p_head = "Welcome to AiWiter 1.0"
+    p_sub  = "Amiga 68060 Word Processor"
+    p_b1   = ("AiWiter is a native Motorola 68060 word processor combining "
+              "window-attached menus and configurable top toolbars via "
+              "toolbar.library v47 with full WYSIWYG page layout, rulers, "
+              "styles, graphics, spell checking, and ARexx scripting.")
     p_b2   = ("Key features include anti-aliased TrueType, OpenType CFF, and "
-              "Intellifont typography with kerning, four justifications, custom tab "
-              "stops, snaking columns, master pages, embedded IFF ILBM clip art, "
-              "PostScript Level 2 export, RTF output, and CSV mail merge.")
+              "Intellifont typography with kerning, 25%-400% scaling with Fit "
+              "modes, PDF 1.4 export, Word .docx and enhanced RTF save, "
+              "PostScript Level 2, IFF ILBM clip art, and CSV mail merge.")
     p_b3   = ("Try dragging the ruler markers, opening Fonts from the Text menu, "
               "inserting clip art from the ClipArt drawer, or running the built-in "
               "Speller and Thesaurus from the Extras menu.")
@@ -784,14 +784,14 @@ def main():
         (pack_pfmt(align=0, style_id=0), "", []),
         (pack_pfmt(align=1, style_id=0), p_b4, [5] * len(p_b4)),
     ]
-    hdr_txt = "FinalWritter 1.0  -  SoftWood Final Copy II Tribute"
+    hdr_txt = "AiWiter 1.0  -  Amiga 68060 Word Processor"
     ftr_txt = "AmigaOS 3.1+ MC68060 / TTF + OTF + Intellifont       Page \x01PAGE\x02"
     header = [(pack_pfmt(align=1), hdr_txt, [4] * len(hdr_txt))]
     footer = [(pack_pfmt(align=1), ftr_txt, [4] * len(ftr_txt))]
     empty  = [(pack_pfmt(), "", [])]
 
     gfx = [
-        # Embedded Sailboat IFF ILBM on left of upper body paragraphs (matching Final Copy II screenshot!)
+        # Embedded Sailboat IFF ILBM on left of upper body paragraphs
         (5, 0, 0, 0, 0, 1, 0, 7, 560, 1600, 2000, 1750, 1, "ClipArt/Sailboat.iff", sail_raw),
         # Decorative blue horizontal rule beneath subhead
         (1, 0, 0, 0, 0, 2, 1, 7, 560, 1390, 5000, 0, 2, "", b""),
@@ -863,10 +863,10 @@ def main():
         "",
         "Dear Friend,",
         "",
-        "Thank you for trying FinalWritter 1.0 on your Motorola 68060 Amiga. This sample business letter demonstrates crisp proportional text, margins, headers, footers, and PostScript export.",
+        "Thank you for trying AiWiter 1.0 on your Motorola 68060 Amiga. This sample business letter demonstrates crisp proportional text, margins, headers, footers, and PostScript export.",
         "",
         "Sincerely,",
-        "The FinalWritter Team",
+        "The AiWiter Team",
     ]
     bl_body = [(pack_pfmt(align=0), t, [0] * len(t)) for t in bl_lines]
     write_swrt(os.path.join(root, "Documents", "BusinessLetter.fw"), attrs, styles, [bl_body, empty, empty, header, footer], fonts=doc_fonts)
@@ -882,7 +882,7 @@ def main():
         "We are pleased to invite you to the \x01MERGE:Event\x02 on your Amiga \x01MERGE:Model\x02!",
         "",
         "Best regards,",
-        "FinalWritter Mail Merge",
+        "AiWiter Mail Merge",
     ]
     mm_body = [(pack_pfmt(align=0), t, [0] * len(t)) for t in mm_lines]
     write_swrt(os.path.join(root, "Documents", "MailMergeTemplate.fw"), attrs, styles, [mm_body, empty, empty, empty, empty], fonts=doc_fonts)
@@ -897,11 +897,11 @@ def main():
     arexx_dir = os.path.join(root, "ARexx")
     os.makedirs(arexx_dir, exist_ok=True)
     macros = {
-        "AMacro_1.rexx": "/* Insert Dated Signature */\nADDRESS 'FINALWRITTER.1'\nNEWLINE\nTYPE \"Signed on \"\nINSERTDATE\nNEWLINE\nTYPE \"-- Amiga 68060 User\"\n",
-        "AMacro_2.rexx": "/* Format Headline */\nADDRESS 'FINALWRITTER.1'\nAPPLYSTYLE Headline\nALIGN CENTER\n",
-        "AMacro_3.rexx": "/* Export PostScript */\nADDRESS 'FINALWRITTER.1'\nEXPORTPS output.ps\n",
-        "AMacro_4.rexx": "/* Document Statistics */\nADDRESS 'FINALWRITTER.1'\nSTATISTICS\n",
-        "AMacro_5.rexx": "/* Run Spell Check */\nADDRESS 'FINALWRITTER.1'\nSPELLCHECK\n",
+        "AMacro_1.rexx": "/* Insert Dated Signature */\nADDRESS 'AIWITER.1'\nNEWLINE\nTYPE \"Signed on \"\nINSERTDATE\nNEWLINE\nTYPE \"-- Amiga 68060 User\"\n",
+        "AMacro_2.rexx": "/* Format Headline */\nADDRESS 'AIWITER.1'\nAPPLYSTYLE Headline\nALIGN CENTER\n",
+        "AMacro_3.rexx": "/* Export PostScript */\nADDRESS 'AIWITER.1'\nEXPORTPS output.ps\n",
+        "AMacro_4.rexx": "/* Document Statistics */\nADDRESS 'AIWITER.1'\nSTATISTICS\n",
+        "AMacro_5.rexx": "/* Run Spell Check */\nADDRESS 'AIWITER.1'\nSPELLCHECK\n",
     }
     for name, content in macros.items():
         with open(os.path.join(arexx_dir, name), "w") as f:
@@ -910,13 +910,13 @@ def main():
     # Default Prefs
     prefs_dir = os.path.join(root, "Prefs")
     os.makedirs(prefs_dir, exist_ok=True)
-    with open(os.path.join(prefs_dir, "FinalWritter.prefs"), "w") as f:
-        f.write("# FinalWritter 1.0 Preferences\n")
-        f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nMAKE_BACKUP=1\n")
+    with open(os.path.join(prefs_dir, "AiWiter.prefs"), "w") as f:
+        f.write("# AiWiter 1.0 Preferences\n")
+        f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nSHOW_TB_ACTION=1\nSHOW_TB_FORMAT=1\nSHOW_TB_DRAW=1\nMAKE_BACKUP=1\n")
         f.write("NO_ICON=0\nAUTO_SUGGEST=1\nHYPHEN_DEFAULT=0\nASCII_WRAP=72\n")
         f.write("DOCDRAWER=Documents\nGFXDRAWER=ClipArt\nMACRODRAWER=ARexx\nFONTDRAWER=Fonts\n")
 
-    print(f"Generated FinalWritter support assets under {root}/")
+    print(f"Generated AiWiter support assets under {root}/")
 
 
 if __name__ == "__main__":

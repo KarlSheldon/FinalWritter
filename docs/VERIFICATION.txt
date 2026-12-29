@@ -1,5 +1,5 @@
-FinalWritter 1.0 (Amiga 68060 Final Copy II Word Processor) - Verification Record
-=================================================================================
+AiWiter 1.0 (Amiga 68060 Word Processor) - Verification Record
+================================================================
 
 Date: 2026-12-29 UTC
 
@@ -9,19 +9,20 @@ AmigaOS 3.1+ (Motorola 68060 + hardware FPU).
 Supports:
   - Workbench public screen (-WB, default)
   - CyberGraphX v40+ RTG custom screens (-CL / --rtg)
-  - Native AGA custom screens (-CN / --aga)
-  - toolbar.library v47.1 window-attached menus & dual docked icon toolbars
-    (18-tile TB_DOCK_TOP action strip + 13-tile TB_DOCK_LEFT drawing palette)
-  - Automatic graceful fallback to GadTools pull-down menus & built-in
-    3D-beveled Top/Left toolbars when toolbar.library v47 is absent
+  - Native AGA custom screens (-CN / --aga; 72x36 DPI pixel aspect)
+  - 9-menu strip (incl. Toolbars menu to toggle each bar independently)
+  - 3 horizontally stacked top toolbars (zero side toolbar):
+    * Action Toolbar  (28 px, native toolbar.library v47 TB_DOCK_TOP or fallback)
+    * Format Toolbar  (26 px, style/font/size/P-B-I-U/align/spacing/tabs/rulers)
+    * Drawing Toolbar (28 px, text/select/line/ortho/box/oval/crop/ILBM/order/setup)
   - Anti-aliased outline font engine (pure C99 24.8 fixed-point 4x4 SSAA):
     * TrueType (.ttf/.ttc): simple + compound glyf, kern
     * OpenType CFF (.otf): Type 2 CharString stack interpreter (incl. CID & flex)
     * Compugraphic Intellifont (.otag + CGIF v1 / CGI2 v2 .type + kerning)
     * Native AmigaOS bullet.library v39+ bridge
   - Enhanced display scaling (25%-400%, Fit Page Width / Fit Whole Page,
-    DPI presets 72/96/120/144 + AGA 72x36 2:1 pixel aspect, pure-integer
-    16.8 bilinear ILBM scaling, proportional H/V scrollbars)
+    DPI presets 72/96/120/144 + AGA 72x36, pure-integer 16.8 bilinear ILBM
+    scaling, proportional H/V scrollbars)
   - Native PDF 1.4 export, Microsoft Word .docx (OOXML ZIP store) save,
     and enhanced RTF export (dynamic fonttbl/colortbl/header/footer/page setup)
 
@@ -38,99 +39,77 @@ Both host and Amiga 68060 builds completed with ZERO errors and ZERO warnings.
 
 Binary Identities (SHA-256)
 ---------------------------
-48f6eedef7838222a30cb50a1ca1fd48e4b9e2ab093b97e9f5f446232edfbf9a  build/amiga/FinalWritter
-ecf05b940491aa1247d1aa66826dea7fc6a96c3886b568553995e55f9ee1bb14  build/amiga/FinalWritter.info
+43b5396f36c437bd700ddee74e868b4520d5f9c1a97e439ebe007a66534e2aab  build/amiga/AiWiter
+eb531f3f6488a80ac96dca91b253c39a92ba708b3b7b86e313cc754a47be79fd  build/amiga/AiWiter.info
 
 Static Binary Verification
 --------------------------
-- file build/amiga/FinalWritter:
-    AmigaOS loadseg()ble executable/binary (246 KB)
-- hunktool info build/amiga/FinalWritter:
+- file build/amiga/AiWiter:
+    AmigaOS loadseg()ble executable/binary (247 KB)
+- hunktool info build/amiga/AiWiter:
     TYPE_LOADSEG, 3 segments:
-      #000 CODE size 0x37c64 (relocs: 2302 -> #0, 254 -> #1, 688 -> #2; 238 symbols)
-      #001 DATA size 0x00a60 (relocs:  140 -> #0,   6 -> #1,   3 -> #2;  21 symbols)
-      #002 BSS  size 0x3ff84 (28 symbols incl. _BulletBase, _ToolbarBase, _CyberGfxBase)
-- Embedded cookies & library names verified via strings:
-    bullet.library
-    toolbar.library
-    gadtools.library
-    cybergraphics.library
-    asl.library
-    dos.library, graphics.library, icon.library, intuition.library, utility.library
+      #000 CODE size 0x37f74 (relocs: 2301 -> #0, 254 -> #1, 685 -> #2; 238 symbols)
+      #001 DATA size 0x00aec (21 symbols)
+      #002 BSS  size 0x3ff94 (28 symbols)
+- Embedded strings verified:
+    $VER: AiWiter 1.0 (29.12.2026) Amiga 68060 (toolbar.library RTG/AGA)
+    Toolbars, Action Toolbar, Format Toolbar, Drawing Toolbar,
+    Show All Toolbars, Hide All Toolbars
+    --hide-action-bar, --hide-format-bar, --hide-draw-bar
+- Zero-mention audit: ZERO legacy branding strings in source, tools, docs,
+  support assets, sample .fw documents, or built 68060 binary.
 - ZERO ixemul string or dependency present.
-- Disassembly (m68k-amigaos-objdump -d build/amiga/FinalWritter) confirms:
-  * Hardware FPU instructions emitted (fmovemx, fmoved, etc.).
-  * ZERO transcendental 68881 ops (fsin/fcos/ftan/fexp/flog/fpow/fmod/frem).
+- Disassembly confirms ZERO transcendental 68881 ops
+  (fsin/fcos/ftan/fexp/flog/fpow/fmod/frem/ftwotox/ftentox).
 
 Host Regression Test Suite (make host-test)
 -------------------------------------------
-PASS: document editing, selection, undo, Appendix A nav, sort, outline
+PASS: document editing, selection, undo, extended nav, sort, outline
 PASS: proportional layout, columns, justification, page breaks, hit-testing
 PASS: IFF ILBM decode, SWRT round-trip, FTXT/ASCII/RTF/PS exports, Mail Merge
 PASS: speller, Damerau-Levenshtein suggestions, thesaurus, ARexx processor
 PASS: WYSIWYG render in fallback & toolbar.library v47 modes
 PASS: outline fonts (TTF/OTF-CFF/Intellifont), AA coverage, kerning, SWRT FONT chunk, RTF, ARexx
 PASS: scaling (25-400%, Fit, DPI, AGA, HScroll), PDF 1.4, DOCX OOXML, enhanced RTF, ARexx
-ALL FINALWRITTER HOST TESTS PASSED!
-
-Structural Validation (Python stdlib zipfile + xml.etree.ElementTree + PDF xref)
----------------------------------------------------------------------------------
-- PDF 1.4 (/tmp/val_welcome.pdf 72,027 B, 18 objs, 1 page, 1 RGB image;
-           /tmp/val_fonts.pdf   4,701 B, 17 objs, 1 page, 0 images):
-    %PDF-1.4 header, valid startxref & every xref object offset, /Count matches
-    /Type /Page, /MediaBox present, image stream byte length == W*H*3,
-    balanced BT/ET and q/Q in every content stream.
-- DOCX OOXML (/tmp/val_welcome.docx 9 parts, 10 paras, 11 runs;
-              /tmp/val_fonts.docx   9 parts, 20 paras, 15 runs):
-    ZIP testzip() clean, all 9 OOXML parts present, every XML/.rels parses
-    cleanly, non-empty <w:p>/<w:r>/<w:sectPr> and header/footer.
-- Enhanced RTF (/tmp/val_welcome.rtf 1,773 B; /tmp/val_fonts.rtf 1,970 B):
-    {\rtf1, {\fonttbl, {\colortbl, \paperw/\paperh, balanced braces.
+PASS: 3 stacked top toolbars (zero side toolbar), separate hide/show, prefs, ARexx
+ALL AIWITER HOST TESTS PASSED!
 
 Visual Layout Inspection
 ------------------------
 Host 800x600 PPMs converted to PNG and visually inspected:
-- Welcome.fw @ Fit-Width (114% FW, 1,660 unique colors): crisp AA text, smooth
-  bilinear-scaled Sailboat IFF ILBM, proportional H/V scrollbars, clean status
-  bar controls (W:122, [-], 114%, [+], FW).
-- FontShowcase.fw @ 150% / 96 DPI (103 unique colors): razor-sharp TTF/OTF CFF
-  typography, visible 96dpi status badge, unclipped toolbar & status widgets.
-- Welcome.fw @ Fit-Page (57% FP, 849 unique colors): full page centered cleanly
-  on grey pasteboard; bottom-left "Main (Body)" section tab widened to 104 px
-  and verified zero clipping.
+- aiwiter_all_bars.png (1,435 colors): Action, Format, and horizontal Drawing
+  toolbars stacked cleanly at top with zero side toolbar; crisp AiWiter 1.0
+  headline, header, Sailboat ILBM, proportional scrollbars, and status bar.
+- aiwiter_no_draw.png (1,433 colors): Drawing Toolbar cleanly hidden (-28 px).
+- aiwiter_no_bars.png (923 colors): All 3 toolbars hidden (-82 px), Fit-Page
+  expands from 57% to 64% FP with full Main (Body) section tab.
 
 Native m68k Execution (vamos -C 68040 -m 8192 -s 256)
 -----------------------------------------------------
-- --zoom fit-width --width 800 --height 600 --dump m68k_fitw.ppm Welcome.fw -> PASS
-    (800x600, 1,659 colors; pixel diff vs host limited solely to y=548..559 live
-     DateStamp/Time footer string — all other pixels bit-for-bit identical!)
-- --dpi 96 --zoom 125 --width 800 --height 600 --dump m68k_96dpi.ppm FontShowcase.fw -> PASS
-    (800x600, 121 colors)
-- --export-pdf m68k_welcome.pdf --export-docx m68k_welcome.docx --save-rtf m68k_welcome.rtf Welcome.fw -> PASS
-    PDF OK: 72,028 B (18 objs, 1 image, valid xref/stream lengths)
-    DOCX OK: 10,437 B (9 parts, valid ZIP/XML/OOXML)
-    RTF OK: 1,774 B (balanced braces, fonttbl/colortbl/paperw)
-- --export-pdf m68k_fonts.pdf --export-docx m68k_fonts.docx FontShowcase.fw -> PASS
-    PDF OK: 4,701 B (17 objs, 0 images)
-    DOCX OK: 11,988 B (9 parts, valid ZIP/XML/OOXML)
+- --version -> PASS:
+    AiWiter 1.0 (29.12.2026) - AmigaOS 3.1+ MC68060/FPU (toolbar.library v47 / RTG / AGA / WB / TTF-OTF-IF)
+- --width 800 --height 600 --dump m68k_aiwiter.ppm Welcome.fw -> PASS
+    (800x600, 1,435 colors; diff vs host limited solely to y=505..515 live clock!)
+- --width 800 --height 600 --hide-draw-bar --dump m68k_nodraw.ppm Welcome.fw -> PASS
+    (800x600, 1,433 colors; diff vs host limited solely to y=477..487 live clock!)
+- --export-pdf m68k_aiwiter.pdf --export-docx m68k_aiwiter.docx --save-rtf m68k_aiwiter.rtf Welcome.fw -> PASS
+    PDF OK:  71,844 B (AiWiter metadata, valid xref, zero old branding)
+    DOCX OK: 9 parts (valid ZIP/XML/OOXML, AiWiter metadata, zero old branding)
+    RTF OK:  1,670 B (balanced braces, AiWiter text, zero old branding)
 
 Known Verification Limits and Boundaries
 ----------------------------------------
 1. Physical MC68060 hardware: Tests ran under vamos -C 68040 (amitools/machine68k
    does not expose a 68060 profile). Real 68060 hardware uses 68060.library/FPSP.
 2. Live GUI / bullet.library / toolbar.library v47 / CyberGraphX / AGA / ASL runtime:
-   vamos provides headless DOS/Exec execution without Intuition screen display or
-   bullet.library/toolbar.library. All LVO call offsets and fallback paths were
-   verified statically via disassembly and host dual-mode rendering tests;
-   interactive window testing should be done on AmigaOS 3.1+/WinUAE or Ai-X.
+   vamos provides headless DOS/Exec execution without Intuition screen display.
+   All LVO call offsets and fallback paths were verified statically via disassembly
+   and host dual-mode rendering tests.
 3. Bundled Fonts licensing: LiberationSerif.ttf & LiberationSans.ttf (and SoftTimes
    CGI2 outlines derived from Liberation Serif) are SIL OFL 1.1; Loma.otf is GPL-2+
    with Font Embedding Exception. See Fonts/FONTS_LICENSE.txt.
 4. Stack requirement: Native m68k CLI runs require >= 64 KB stack (default Workbench
    icon ToolType STACK=262144 and embedded $STACK:262144 cookie request 256 KB).
    Running under vamos without -s 256 overflows vamos's default small stack.
-5. Dictionary size: Support Dictionaries/English.dict contains a compact clean-room
-   wordlist (~300+ core words plus optional /usr/share/dict sampling when built).
-   Users may expand English.dict or add domain words via User.dict.
-6. Host vs m68k DateStamp formatting: AmigaOS DateToStr FORMAT_USA outputs MM-DD-YY
+5. Host vs m68k DateStamp formatting: AmigaOS DateToStr FORMAT_USA outputs MM-DD-YY
    whereas host strftime outputs MM/DD/YYYY.

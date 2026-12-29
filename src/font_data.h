@@ -1,5 +1,5 @@
-#ifndef FINALWRITTER_FONT_DATA_H
-#define FINALWRITTER_FONT_DATA_H
+#ifndef AIWITER_FONT_DATA_H
+#define AIWITER_FONT_DATA_H
 
 #include <stdint.h>
 
@@ -152,4 +152,4 @@ static inline int fw_glyph_adv_em100(int font_id, unsigned char ch)
     }
 }
 
-#endif /* FINALWRITTER_FONT_DATA_H */
+#endif /* AIWITER_FONT_DATA_H */
