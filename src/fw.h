@@ -332,6 +332,9 @@ enum {
     FW_CMD_SORT_DESC,
     FW_CMD_STATS,
     FW_CMD_HELP,
+    FW_CMD_TOGGLE_LIVE_SPELL,
+    FW_CMD_SPELL_CHECK_NOW,
+    FW_CMD_SPELL_CLEAR_MARKS,
 
     /* Styles menu (700..729) */
     FW_CMD_STYLE_DEFINE = 701,
@@ -475,6 +478,7 @@ typedef struct FwPrefs {
     uint8_t show_tb_format;
     uint8_t show_tb_draw;
     uint8_t tabbed_toolbars;
+    uint8_t live_spell;  /* 1 = inline UK spell check while working, 0 = manual after work */
     uint8_t make_backup;
     uint8_t no_icon;
     uint8_t auto_suggest;
@@ -570,6 +574,7 @@ typedef struct FwLayout {
 
 /* Spell checker & Thesaurus */
 typedef struct FwSpellDict {
+    char  *word_pool;
     char **words;
     int    word_count;
     int    word_cap;
@@ -603,6 +608,8 @@ typedef struct FwOptions {
     int  hide_tb_draw;
     int  init_tabbed_tb;
     int  init_tb_tab;
+    int  init_live_spell;
+    int  init_check_inline;
     int  batch_stats;
     int  batch_spell;
     int  batch_help;
@@ -646,6 +653,7 @@ typedef struct FwApp {
 
     int         native_toolbar_active; /* 1 when toolbar.library v47 is active */
     int         active_tb_tab;         /* FW_TBTAB_ACTION/FORMAT/DRAW */
+    int         spell_marks_active;    /* 1 when manual inline check marks are shown */
     int         running;
     int         dirty_render;
     int         zoom_pct;   /* 25..400 */
@@ -883,6 +891,8 @@ int  fw_spell_suggest(const FwSpellDict *d, const char *word, char out[][48], in
 int  fw_spell_add_user(FwSpellDict *d, const char *word);
 int  fw_spell_find_next(const FwSpellDict *d, const FwDocument *doc, int start_p, int start_c,
                         int *out_p, int *out_c, int *out_len, char *out_word, size_t word_cap);
+int  fw_spell_should_check_span(const char *text, int len, int start, int end);
+int  fw_spell_count_errors(const FwSpellDict *d, const FwDocument *doc);
 int  fw_thesaurus_lookup(const FwSpellDict *d, const char *word, char out[][48], int max_out);
 
 /* arexx.c */

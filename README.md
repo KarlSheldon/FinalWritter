@@ -14,7 +14,7 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
     3. **Drawing Toolbar** (28 px): Text I-beam, Select Graphic, Line, Ortho-Line, Box, Oval, Crop | Insert ILBM, Bring Front, Send Back | Page Setup.
   - The **`Toolbars`** menu toggles **Tabbed Toolbars** (compact `Action` | `Format` | `Drawing` tab strip showing **1 toolbar row per tab** with a quick `Stack` toggle button) or switches back to stacked rows, toggles each bar independently (`Action Toolbar`, `Format Toolbar`, `Drawing Toolbar`), and includes **Show All Toolbars** / **Hide All Toolbars**. State persists in `Prefs/AiWiter.prefs` (`SHOW_TB_ACTION`, `SHOW_TB_FORMAT`, `SHOW_TB_DRAW`, `TABBED_TOOLBARS`).
   - Horizontal & Vertical Rulers with Left/Right Margin markers, First-Line Indent, Hyphen Hot-Zone shade, and click-to-place Tab Stops.
-  - WYSIWYG paper sheet on grey pasteboard with page tab, section tab, margin/column guides, embedded graphics, selection highlights, proportional H/V scrollbars, and bottom status bar (`Ln`, `Pos`, `|< < Page X/Y > >|`, word count, interactive `[-]` zoom `[+]`, `Fit`/`FW`/`FP`, optional DPI badge, status).
+  - WYSIWYG paper sheet on grey pasteboard with page tab, section tab, margin/column guides, embedded graphics, selection highlights, proportional H/V scrollbars, and bottom status bar (`Ln`, `Pos`, `|< < Page X/Y > >|`, word count, interactive `[-]` zoom `[+]`, `Fit`/`FW`/`FP`, optional DPI badge, clickable `UK:Live`/`UK:Man`/`UK:Chk` spell toggle, status).
 - **Enhanced Display Scaling**:
   - 25%–400% zoom, **Fit Page Width** (`FW`), and **Fit Whole Page** (`FP`).
   - DPI-aware layout (72/96/120/144 DPI presets + automatic AGA non-laced 72×36 2:1 pixel aspect correction).
@@ -31,8 +31,11 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
   - **IFF `FORM ILBM`** bitmap decoder (1–8 bitplane CMAP + ByteRun1 PackBits + 24-bit planar) with bilinear scaling and cropping.
   - Vector drawing tools (Line, Ortho-Line, Box, Rounded Box, Oval, Bring Front / Send Back, Lock / Unlock).
   - Import/Export: **PDF 1.4** (exact `xref`, Base-14 Type 1 fonts, vector shapes & 24-bit RGB Image XObjects), **Microsoft Word `.docx` (OOXML)** (pure C99 CRC-32 + ZIP store archive with 9 valid OOXML parts), **Enhanced RTF** (dynamic `{\fonttbl}`, `{\colortbl}`, headers/footers, page setup, full run/para styling), **IFF `FORM FTXT`**, **Plain ASCII**, **PostScript Level 2**, and **CSV Print Merge**.
-- **Speller, Thesaurus & ARexx**:
-  - Built-in Spell Checker (binary search + Damerau-Levenshtein suggestions + `User.dict`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `FONT`, `EXPORTPDF`, `EXPORTDOCX`/`SAVEDOCX`, `SAVERTF`, `DPI`, `VIEW FITWIDTH|FITPAGE|25..400`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `AMacro_1`–`AMacro_5`, and `--arexx`).
+- **UK English Inline Spell Checker, Thesaurus & ARexx**:
+  - **Inline UK English Spell Checker** backed by `Dictionaries/English_UK.dict` (**72,804** words derived from `wbritish`/SCOWL with explicit US-only spelling rejection, US→UK direct suggestions such as `color→colour` / `center→centre` / `gray→grey`, transposition/core tiebreakers, single-allocation arena loader for 68060 speed, and `User.dict` overrides; see `Dictionaries/DICT_LICENSE.txt` and sample `Documents/UKSpellDemo.fw`).
+  - Underlines spelling mistakes and US-only spellings directly beneath the baseline with a crisp **red wavy squiggle** (`0xFFD81818`).
+  - Two selectable modes: **Live (while working)** (default ON) or **Manual (check after working)** — switch via **Extras → Live Spell Check (UK)**, **Extras → Check Spelling Inline**, **Extras → Clear Spell Marks**, **Project → Preferences → UK Spell**, or the clickable **`UK:Live` / `UK:Man` / `UK:Chk`** status-bar badge. Persists via `LIVE_SPELL` in `Prefs/AiWiter.prefs`.
+  - Built-in Speller dialog (`F7`), Thesaurus synonym lookup, and ARexx command processor (`OPENFONT`, `FONT`, `EXPORTPDF`, `EXPORTDOCX`/`SAVEDOCX`, `SAVERTF`, `DPI`, `VIEW FITWIDTH|FITPAGE|25..400`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `LIVESPELL <ON|OFF|TOGGLE>`, `CHECKINLINE`, `CLEARSPELL`, `AMacro_1`–`AMacro_5`, and `--arexx`).
 
 ## Building
 
@@ -57,6 +60,9 @@ AiWiter --hide-format-bar doc.fw              Start with Format Toolbar hidden
 AiWiter --hide-draw-bar doc.fw                Start with Drawing Toolbar hidden
 AiWiter --tabbed-toolbars doc.fw              Show toolbars as tabs (1 row/tab)
 AiWiter --toolbar-tab <action|format|draw>    Select initial toolbar tab
+AiWiter --live-spell doc.fw                   Enable live inline UK spell check
+AiWiter --manual-spell doc.fw                 Disable live spell check (manual)
+AiWiter --check-inline doc.fw                 Run inline UK check & mark errors
 AiWiter --zoom <25..400|fit-width|fit-page> doc.fw
 AiWiter --dpi <36..288> doc.fw                Override screen DPI scaling
 AiWiter --font path/to.ttf doc.fw             Load TTF/OTF/Intellifont (up to 8x)
@@ -90,6 +96,7 @@ AiWiter --help                                Show CLI help
 - `FORMATBAR=YES|NO`
 - `DRAWBAR=YES|NO`
 - `TABBEDBARS=YES|NO`
+- `LIVESPELL=YES|NO`
 - `WINMENU=YES|NO`
 - `DOCDRAWER=Documents`
 - `GFXDRAWER=ClipArt`

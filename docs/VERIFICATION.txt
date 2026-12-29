@@ -16,6 +16,17 @@ Supports:
     * Action Toolbar  (28 px, native toolbar.library v47 TB_DOCK_TOP or fallback)
     * Format Toolbar  (26 px, style/font/size/P-B-I-U/align/spacing/tabs/rulers)
     * Drawing Toolbar (28 px, text/select/line/ortho/box/oval/crop/ILBM/order/setup)
+  - UK English inline spell checker (Dictionaries/English_UK.dict, 72,804 words
+    derived from wbritish/SCOWL + User.dict overrides + DICT_LICENSE.txt):
+    * Red wavy underlines (0xFFD81818) under typos and US-only spellings
+    * Live mode (while working, default ON) & Manual mode (check after work)
+    * Extras menu items, clickable UK:Live / UK:Man / UK:Chk status-bar badge,
+      Preferences row 8, LIVE_SPELL pref, LIVESPELL ToolType, CLI flags
+      (--live-spell / --manual-spell / --check-inline), and ARexx commands
+      (LIVESPELL, CHECKINLINE, CLEARSPELL)
+    * Direct US->UK suggestions (color->colour, center->centre, gray->grey) and
+      transposition/core tiebreakers (teh->the, speling->spelling)
+    * Single-allocation arena loader for fast startup and minimal fragmentation
   - Anti-aliased outline font engine (pure C99 24.8 fixed-point 4x4 SSAA):
     * TrueType (.ttf/.ttc): simple + compound glyf, kern
     * OpenType CFF (.otf): Type 2 CharString stack interpreter (incl. CID & flex)
@@ -40,31 +51,35 @@ Both host and Amiga 68060 builds completed with ZERO errors and ZERO warnings.
 
 Binary Identities (SHA-256)
 ---------------------------
-98e9a26d482ee3f6565dca5bb228757563d8de91a5ed3f5e98a589d96050e1c9  build/amiga/AiWiter
-fbdc03ae8212cdd597446c518d681c074caf1fd0572ff2ec3ab393fff74866da  build/amiga/AiWiter.info
+26ca879e602528147727dbe103c22c7f04d826985bd9092ae4317609d154947a  build/amiga/AiWiter
+632674b77f61f08ab8a0ba774914de84c3d6a9586dfc13ddd8ab0ef8293c7e5f  build/amiga/AiWiter.info
 
 Static Binary Verification
 --------------------------
 - file build/amiga/AiWiter:
-    AmigaOS loadseg()ble executable/binary (251 KB)
+    AmigaOS loadseg()ble executable/binary (263 KB)
 - hunktool info build/amiga/AiWiter:
     TYPE_LOADSEG, 3 segments:
-      #000 CODE size 0x38ed4 (238 symbols)
-      #001 DATA size 0x00b14 (21 symbols)
-      #002 BSS  size 0x3ffa0 (28 symbols)
+      #000 CODE size 0x3b730 (240 symbols)
+      #001 DATA size 0x00b50 (21 symbols)
+      #002 BSS  size 0x3ffb0 (28 symbols)
 - Embedded strings verified:
-    $VER: AiWiter 1.0 (29.12.2026) Amiga 68060 (toolbar.library RTG/AGA)
-    Tabbed Toolbars, TABBED_TOOLBARS, --tabbed-toolbars, --toolbar-tab
-    Toolbars, Action Toolbar, Format Toolbar, Drawing Toolbar
-- Zero-mention audit: ZERO legacy branding strings in source, tools, docs,
-  support assets, sample .fw documents, or built 68060 binary.
+    Check Spelling Inline
+    Dictionaries/English_UK.dict
+    Live Spell Check (UK)
+    PROGDIR:Dictionaries/English_UK.dict
+    UK:Live
+- Zero-mention audit: ZERO legacy brand mentions (case-insensitive) and ZERO
+  SoftWood brand mentions across source, tools, tests, docs, support assets,
+  and built 68060 binary (only standard timber nouns softwood/softwoods exist
+  inside the wbritish-derived English_UK.dict wordlist).
 - ZERO ixemul string or dependency present.
 - Disassembly confirms ZERO transcendental 68881 ops
   (fsin/fcos/ftan/fexp/flog/fpow/fmod/frem/ftwotox/ftentox).
 
 Host Regression Test Suite (make host-test)
 -------------------------------------------
-PASS: document editing, selection, undo, extended nav, sort, outline
+PASS: document editing, selection, undo, Appendix A nav, sort, outline
 PASS: proportional layout, columns, justification, page breaks, hit-testing
 PASS: IFF ILBM decode, SWRT round-trip, FTXT/ASCII/RTF/PS exports, Mail Merge
 PASS: speller, Damerau-Levenshtein suggestions, thesaurus, ARexx processor
@@ -72,21 +87,28 @@ PASS: WYSIWYG render in fallback & toolbar.library v47 modes
 PASS: outline fonts (TTF/OTF-CFF/Intellifont), AA coverage, kerning, SWRT FONT chunk, RTF, ARexx
 PASS: scaling (25-400%, Fit, DPI, AGA, HScroll), PDF 1.4, DOCX OOXML, enhanced RTF, ARexx
 PASS: 3 stacked top toolbars, tabbed mode (1 row/tab), hide/show, prefs, ARexx
+PASS: UK English dictionary (72804 words), red squiggles, live/manual toggle, prefs, ARexx
 ALL AIWITER HOST TESTS PASSED!
 
-Visual Layout Inspection
-------------------------
-Host 800x600 PPMs converted to PNG and visually inspected:
-- aiwiter_tab_action.png (1,434 colors): raised Action tab with blue top bar,
-  high-contrast black label, seamless open bottom seam into 1-row Action bar,
-  and Stack button on the right.
-- aiwiter_tab_format.png (1,421 colors): Format tab with 1-row Format bar.
-- aiwiter_tab_draw.png   (1,426 colors): Drawing tab with 1-row Drawing bar.
+CLI & Visual Verification (UKSpellDemo.fw)
+------------------------------------------
+- Welcome.fw: 0 issue(s) found.
+- UKSpellDemo.fw: 9 issue(s) found:
+    teh->the, speling->spelling, mistke->mistake, color->colour,
+    center->centre, organize->organise, favorite->favourite,
+    gray->grey, recieve->receive.
+- Host 800x600 PPMs converted to PNG and visually inspected:
+    * aiwiter_uk_live.png:    valid UK paragraph clean, 9 mistakes with red
+                              wavy squiggles, balanced 58 px UK:Live badge.
+    * aiwiter_uk_manual.png:  0 red squiggles, UK:Man badge.
+    * aiwiter_uk_checked.png: 9 mistakes marked in red, UK:Chk badge.
 
 Native m68k Execution (vamos -C 68040 -m 8192 -s 256)
 -----------------------------------------------------
-- --width 800 --height 600 --tabbed-toolbars --toolbar-tab draw --dump m68k_tab_draw.ppm Welcome.fw -> PASS
-    (800x600, 1,426 colors; diff vs host limited solely to y=471..481 live clock!)
+- --spell support/Documents/Welcome.fw -> 0 issue(s) found.
+- --spell support/Documents/UKSpellDemo.fw -> 9 issue(s) found (exact UK suggestions).
+- --live-spell --dump m68k_uk_live.ppm UKSpellDemo.fw -> red_m68k=252, red_host=252, diff_rows=0.
+- --manual-spell --dump m68k_uk_man.ppm UKSpellDemo.fw -> red_m68k=0, red_host=0, diff_rows=0.
 
 Known Verification Limits and Boundaries
 ----------------------------------------
@@ -96,9 +118,12 @@ Known Verification Limits and Boundaries
    vamos provides headless DOS/Exec execution without Intuition screen display.
    All LVO call offsets and fallback paths were verified statically via disassembly
    and host dual-mode rendering tests.
-3. Bundled Fonts licensing: LiberationSerif.ttf & LiberationSans.ttf (and SoftTimes
-   CGI2 outlines derived from Liberation Serif) are SIL OFL 1.1; Loma.otf is GPL-2+
-   with Font Embedding Exception. See Fonts/FONTS_LICENSE.txt.
+3. Bundled Fonts & Dictionary licensing:
+   - LiberationSerif.ttf & LiberationSans.ttf (and SoftTimes CGI2 outlines derived
+     from Liberation Serif) are SIL OFL 1.1; Loma.otf is GPL-2+ with Font Embedding
+     Exception. See Fonts/FONTS_LICENSE.txt.
+   - English_UK.dict is derived from Debian wbritish (SCOWL British English word
+     list). See Dictionaries/DICT_LICENSE.txt.
 4. Stack requirement: Native m68k CLI runs require >= 64 KB stack (default Workbench
    icon ToolType STACK=262144 and embedded $STACK:262144 cookie request 256 KB).
    Running under vamos without -s 256 overflows vamos's default small stack.

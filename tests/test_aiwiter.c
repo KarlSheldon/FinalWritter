@@ -543,6 +543,134 @@ static void test_top_toolbars_and_toggles(void)
     printf("PASS: 3 stacked top toolbars, tabbed mode (1 row/tab), hide/show, prefs, ARexx\n");
 }
 
+static int count_fb_color_in_canvas(const FwApp *app, uint32_t col)
+{
+    int y, x, cnt = 0;
+    for (y = app->canvas_y; y < app->canvas_y + app->canvas_h && y < app->win_h; y++) {
+        for (x = app->canvas_x; x < app->canvas_x + app->canvas_w && x < app->win_w; x++) {
+            if (app->fb[(size_t)y * (size_t)app->win_w + (size_t)x] == col) cnt++;
+        }
+    }
+    return cnt;
+}
+
+static void test_uk_inline_speller(void)
+{
+    FwApp app;
+    FwPrefs p1, p2;
+    char sug[8][48];
+    char rep[160];
+    char err[128] = "";
+    int sc, errs, red_live, red_man, red_chk, red_clr;
+
+    fw_app_init(&app);
+    assert(fw_spell_load_default(&app.dict));
+    assert(app.dict.word_count > 10000);
+
+    /* Valid UK English words must pass */
+    assert(fw_spell_check_word(&app.dict, "colour"));
+    assert(fw_spell_check_word(&app.dict, "colours"));
+    assert(fw_spell_check_word(&app.dict, "centre"));
+    assert(fw_spell_check_word(&app.dict, "grey"));
+    assert(fw_spell_check_word(&app.dict, "favourite"));
+    assert(fw_spell_check_word(&app.dict, "organisation"));
+    assert(fw_spell_check_word(&app.dict, "travelling"));
+    assert(fw_spell_check_word(&app.dict, "theatre"));
+    assert(fw_spell_check_word(&app.dict, "programme"));
+    assert(fw_spell_check_word(&app.dict, "whilst"));
+
+    /* US-only spellings & typos must fail */
+    assert(!fw_spell_check_word(&app.dict, "color"));
+    assert(!fw_spell_check_word(&app.dict, "center"));
+    assert(!fw_spell_check_word(&app.dict, "gray"));
+    assert(!fw_spell_check_word(&app.dict, "favorite"));
+    assert(!fw_spell_check_word(&app.dict, "organize"));
+    assert(!fw_spell_check_word(&app.dict, "dialog"));
+    assert(!fw_spell_check_word(&app.dict, "catalog"));
+    assert(!fw_spell_check_word(&app.dict, "defense"));
+    assert(!fw_spell_check_word(&app.dict, "traveling"));
+    assert(!fw_spell_check_word(&app.dict, "canceled"));
+    assert(!fw_spell_check_word(&app.dict, "recieve"));
+    assert(!fw_spell_check_word(&app.dict, "speling"));
+    assert(!fw_spell_check_word(&app.dict, "mistke"));
+
+    /* Suggestions return UK spelling and best typo ranking */
+    sc = fw_spell_suggest(&app.dict, "color", sug, 8);
+    assert(sc > 0 && strcmp(sug[0], "colour") == 0);
+    sc = fw_spell_suggest(&app.dict, "center", sug, 8);
+    assert(sc > 0 && strcmp(sug[0], "centre") == 0);
+    sc = fw_spell_suggest(&app.dict, "gray", sug, 8);
+    assert(sc > 0 && strcmp(sug[0], "grey") == 0);
+    sc = fw_spell_suggest(&app.dict, "teh", sug, 8);
+    assert(sc > 0 && strcmp(sug[0], "the") == 0);
+
+    /* Welcome.fw should have 0 issues */
+    assert(fw_load_swrt(&app.doc, "support/Documents/Welcome.fw", err, sizeof(err)));
+    fw_layout_compute(&app.layout, &app.doc);
+    errs = fw_spell_count_errors(&app.dict, &app.doc);
+    assert(errs == 0);
+
+    /* UKSpellDemo.fw should flag exactly the 9 typos & US-only spellings */
+    assert(fw_load_swrt(&app.doc, "support/Documents/UKSpellDemo.fw", err, sizeof(err)));
+    fw_layout_compute(&app.layout, &app.doc);
+    errs = fw_spell_count_errors(&app.dict, &app.doc);
+    assert(errs == 9);
+
+    app.win_w = 800; app.win_h = 600;
+    app.native_toolbar_active = 0;
+
+    /* Live mode (default ON): red squiggle pixels present */
+    assert(app.prefs.live_spell == 1);
+    fw_render(&app);
+    red_live = count_fb_color_in_canvas(&app, 0xFFD81818U);
+    assert(red_live > 50);
+
+    /* Manual mode before check: zero red squiggle pixels */
+    fw_exec_command(&app, FW_CMD_TOGGLE_LIVE_SPELL);
+    assert(app.prefs.live_spell == 0 && app.spell_marks_active == 0);
+    fw_render(&app);
+    red_man = count_fb_color_in_canvas(&app, 0xFFD81818U);
+    assert(red_man == 0);
+
+    /* Manual mode after FW_CMD_SPELL_CHECK_NOW: red squiggle pixels appear */
+    fw_exec_command(&app, FW_CMD_SPELL_CHECK_NOW);
+    assert(app.spell_marks_active == 1);
+    fw_render(&app);
+    red_chk = count_fb_color_in_canvas(&app, 0xFFD81818U);
+    assert(red_chk == red_live);
+
+    /* Clear spell marks removes red squiggle pixels */
+    fw_exec_command(&app, FW_CMD_SPELL_CLEAR_MARKS);
+    assert(app.spell_marks_active == 0);
+    fw_render(&app);
+    red_clr = count_fb_color_in_canvas(&app, 0xFFD81818U);
+    assert(red_clr == 0);
+
+    /* ARexx LIVESPELL / CHECKINLINE / CLEARSPELL */
+    assert(fw_arexx_exec(&app, "LIVESPELL ON", rep, sizeof(rep)) == 0 && app.prefs.live_spell == 1);
+    assert(fw_arexx_exec(&app, "LIVESPELL OFF", rep, sizeof(rep)) == 0 && app.prefs.live_spell == 0);
+    assert(fw_arexx_exec(&app, "LIVESPELL TOGGLE", rep, sizeof(rep)) == 0 && app.prefs.live_spell == 1);
+    assert(fw_arexx_exec(&app, "CHECKINLINE", rep, sizeof(rep)) == 5 && strstr(rep, "ISSUES 9") != NULL);
+    assert(fw_arexx_exec(&app, "CLEARSPELL", rep, sizeof(rep)) == 0 && app.spell_marks_active == 0);
+
+    /* Prefs persistence round-trip for LIVE_SPELL */
+    memset(&p1, 0, sizeof(p1));
+    p1.live_spell = 0;
+    assert(fw_save_prefs(&p1, "/tmp/aiwiter_test_spell.prefs"));
+    memset(&p2, 0, sizeof(p2));
+    p2.live_spell = 1;
+    assert(fw_load_prefs(&p2, "/tmp/aiwiter_test_spell.prefs"));
+    assert(p2.live_spell == 0);
+    p1.live_spell = 1;
+    assert(fw_save_prefs(&p1, "/tmp/aiwiter_test_spell.prefs"));
+    assert(fw_load_prefs(&p2, "/tmp/aiwiter_test_spell.prefs"));
+    assert(p2.live_spell == 1);
+
+    printf("PASS: UK English dictionary (%d words), red squiggles, live/manual toggle, prefs, ARexx\n",
+           app.dict.word_count);
+    fw_app_free(&app);
+}
+
 int main(void)
 {
     test_doc_editing_and_undo();
@@ -553,6 +681,7 @@ int main(void)
     test_outline_fonts();
     test_scaling_pdf_docx_rtf();
     test_top_toolbars_and_toggles();
+    test_uk_inline_speller();
     printf("ALL AIWITER HOST TESTS PASSED!\n");
     return 0;
 }

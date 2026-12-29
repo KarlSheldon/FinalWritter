@@ -143,8 +143,11 @@ static struct NewMenu fw_newmenu[] = {
     { NM_TITLE, (STRPTR)"Extras", 0, 0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Find...",         (STRPTR)"F", 0, 0, (APTR)FW_CMD_FIND },
     { NM_ITEM,  (STRPTR)"Replace...",      (STRPTR)"R", 0, 0, (APTR)FW_CMD_REPLACE },
-    { NM_ITEM,  (STRPTR)"Speller...",      (STRPTR)"[", 0, 0, (APTR)FW_CMD_SPELLER },
-    { NM_ITEM,  (STRPTR)"Thesaurus...",    (STRPTR)"]", 0, 0, (APTR)FW_CMD_THESAURUS },
+    { NM_ITEM,  (STRPTR)"Speller...",           (STRPTR)"[", 0, 0, (APTR)FW_CMD_SPELLER },
+    { NM_ITEM,  (STRPTR)"Check Spelling Inline", 0,          0, 0, (APTR)FW_CMD_SPELL_CHECK_NOW },
+    { NM_ITEM,  (STRPTR)"Clear Spell Marks",     0,          0, 0, (APTR)FW_CMD_SPELL_CLEAR_MARKS },
+    { NM_ITEM,  (STRPTR)"Live Spell Check (UK)", 0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)FW_CMD_TOGGLE_LIVE_SPELL },
+    { NM_ITEM,  (STRPTR)"Thesaurus...",         (STRPTR)"]", 0, 0, (APTR)FW_CMD_THESAURUS },
     { NM_ITEM,  (STRPTR)"Sort Ascending",  0,           0, 0, (APTR)FW_CMD_SORT_ASC },
     { NM_ITEM,  (STRPTR)"Sort Descending", 0,           0, 0, (APTR)FW_CMD_SORT_DESC },
     { NM_ITEM,  (STRPTR)"Statistics...",   0,           0, 0, (APTR)FW_CMD_STATS },
@@ -305,6 +308,13 @@ int fw_plat_parse_workbench(void *wbstartup, FwOptions *opts, FwPrefs *prefs)
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->hide_tb_draw = 1;
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"TABBEDBARS");
             if (val && MatchToolValue(val, (STRPTR)"YES")) opts->init_tabbed_tb = 1;
+            val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"LIVESPELL");
+            if (val) {
+                if (MatchToolValue(val, (STRPTR)"NO") || MatchToolValue(val, (STRPTR)"OFF") || MatchToolValue(val, (STRPTR)"MANUAL"))
+                    opts->init_live_spell = 0;
+                else if (MatchToolValue(val, (STRPTR)"YES") || MatchToolValue(val, (STRPTR)"ON") || MatchToolValue(val, (STRPTR)"LIVE"))
+                    opts->init_live_spell = 1;
+            }
             val = FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"WINMENU");
             if (val && MatchToolValue(val, (STRPTR)"NO")) opts->use_winmenu = 0;
             if (prefs) {
@@ -380,6 +390,9 @@ static void sync_toolbar_menu_checks(FwApp *app, FwAmigaCtx *ctx)
                 else mi->Flags &= (UWORD)~CHECKED;
             } else if (cmd == FW_CMD_TOGGLE_TB_DRAW) {
                 if (app->prefs.show_tb_draw) mi->Flags |= CHECKED;
+                else mi->Flags &= (UWORD)~CHECKED;
+            } else if (cmd == FW_CMD_TOGGLE_LIVE_SPELL) {
+                if (app->prefs.live_spell) mi->Flags |= CHECKED;
                 else mi->Flags &= (UWORD)~CHECKED;
             }
         }

@@ -195,7 +195,8 @@ static void populate_opt_dlg(FwApp *app)
         snprintf(app->dlg_items[6], 48, "Screen DPI: %dx%d%s", (int)p->screen_dpi_x, (int)p->screen_dpi_y,
                  p->screen_dpi_x != p->screen_dpi_y ? " (AGA 2:1)" : (p->screen_dpi_x == 144 ? " (HiDPI)" : (p->screen_dpi_x == 96 ? " (RTG)" : " (Classic)")));
         snprintf(app->dlg_items[7], 48, "Toolbar Layout: %s", p->tabbed_toolbars ? "Tabbed (1 row)" : "Stacked");
-        app->dlg_item_count = 8;
+        snprintf(app->dlg_items[8], 48, "UK Spell: %s", p->live_spell ? "Live (while working)" : "Manual (after work)");
+        app->dlg_item_count = 9;
     } else if (app->dlg_id == FW_DLG_STYLES) {
         for (i = 0; i < app->doc.style_count && i < 8; i++) {
             snprintf(app->dlg_items[i], 48, "Apply: %s (%dpt)", app->doc.styles[i].name, (int)app->doc.styles[i].attr.size_pt);
@@ -223,6 +224,7 @@ static void start_spell_dialog(FwApp *app)
     int p, c, l;
     char w[64] = "";
     if (!app->dict.loaded) fw_spell_load_default(&app->dict);
+    app->spell_marks_active = 1;
     app->dlg_id = FW_DLG_SPELLER;
     app->dlg_item_count = 0;
     app->dlg_sel_idx = 0;
@@ -584,6 +586,27 @@ int fw_exec_command(FwApp *app, int cmd_id)
         case FW_CMD_REPLACE:
             app->dlg_id = FW_DLG_FIND; app->dlg_focus = 0; app->dlg_msg[0] = '\0'; break;
         case FW_CMD_SPELLER:   start_spell_dialog(app); break;
+        case FW_CMD_TOGGLE_LIVE_SPELL:
+            app->prefs.live_spell = !app->prefs.live_spell;
+            if (!app->prefs.live_spell) app->spell_marks_active = 0;
+            fw_ui_set_status(app, "UK Spell Check: %s",
+                             app->prefs.live_spell ? "Live (while working)" : "Manual (after work)");
+            break;
+        case FW_CMD_SPELL_CHECK_NOW: {
+            int cnt;
+            if (!app->dict.loaded) fw_spell_load_default(&app->dict);
+            app->spell_marks_active = 1;
+            cnt = fw_spell_count_errors(&app->dict, &app->doc);
+            if (cnt > 0) fw_ui_set_status(app, "UK Spell Check: %d issue(s) underlined in red", cnt);
+            else fw_ui_set_status(app, "UK Spell Check: no issues found");
+            break;
+        }
+        case FW_CMD_SPELL_CLEAR_MARKS:
+            app->spell_marks_active = 0;
+            fw_ui_set_status(app, app->prefs.live_spell
+                             ? "Spell marks cleared (Live UK spell still ON)"
+                             : "Spell marks cleared");
+            break;
         case FW_CMD_THESAURUS: start_thesaurus_dialog(app); break;
         case FW_CMD_SORT_ASC:  fw_doc_sort_paras(&app->doc, 0); app->layout.dirty = 1; fw_ui_set_status(app, "Sorted ascending"); break;
         case FW_CMD_SORT_DESC: fw_doc_sort_paras(&app->doc, 1); app->layout.dirty = 1; fw_ui_set_status(app, "Sorted descending"); break;
@@ -824,6 +847,7 @@ static void handle_dlg_hit(FwApp *app, int param)
         else if (param == 105) app->prefs.ascii_wrap_cols = (uint8_t)(app->prefs.ascii_wrap_cols == 72 ? 80 : (app->prefs.ascii_wrap_cols == 80 ? 0 : 72));
         else if (param == 106) fw_exec_command(app, FW_CMD_DPI_CYCLE);
         else if (param == 107) fw_exec_command(app, FW_CMD_TOGGLE_TB_TABBED);
+        else if (param == 108) fw_exec_command(app, FW_CMD_TOGGLE_LIVE_SPELL);
         if (app->dlg_id == FW_DLG_PREFS) populate_opt_dlg(app);
     } else if (app->dlg_id == FW_DLG_STYLES) {
         if (param >= 100 && param - 100 < app->doc.style_count) {

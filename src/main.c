@@ -26,6 +26,9 @@ static void print_help(void)
     printf("  --dump <out.ppm>    Render WYSIWYG workspace framebuffer to PPM file\n");
     printf("  --stats             Print document statistics\n");
     printf("  --spell             Run spell checker and report misspelled words\n");
+    printf("  --live-spell        Enable live inline UK English spell checking\n");
+    printf("  --manual-spell      Disable live spell check (check after working)\n");
+    printf("  --check-inline      Run inline UK spell check and show red underlines\n");
     printf("  --export-ps <out>   Export document to PostScript Level 2\n");
     printf("  --export-pdf <out>  Export document to PDF 1.4\n");
     printf("  --export-docx <out> Save document as Microsoft Word (.docx)\n");
@@ -51,6 +54,7 @@ int main(int argc, char **argv)
     app.opts.use_toolbar = 1;
     app.opts.use_winmenu = 1;
     app.opts.init_tb_tab = -1;
+    app.opts.init_live_spell = -1;
 
     if (argc == 0) {
         fw_plat_parse_workbench(argv, &app.opts, &app.prefs);
@@ -73,6 +77,9 @@ int main(int argc, char **argv)
                 else if (fw_strcasecmp(tv, "format") == 0) app.opts.init_tb_tab = FW_TBTAB_FORMAT;
                 else if (fw_strcasecmp(tv, "draw") == 0 || fw_strcasecmp(tv, "drawing") == 0) app.opts.init_tb_tab = FW_TBTAB_DRAW;
             }
+            else if (strcmp(a, "--live-spell") == 0) app.opts.init_live_spell = 1;
+            else if (strcmp(a, "--manual-spell") == 0) app.opts.init_live_spell = 0;
+            else if (strcmp(a, "--check-inline") == 0) app.opts.init_check_inline = 1;
             else if (strcmp(a, "--width") == 0 && i + 1 < argc) app.opts.req_width = atoi(argv[++i]);
             else if (strcmp(a, "--height") == 0 && i + 1 < argc) app.opts.req_height = atoi(argv[++i]);
             else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) {
@@ -126,6 +133,8 @@ int main(int argc, char **argv)
     if (app.opts.hide_tb_draw)   app.prefs.show_tb_draw   = 0;
     if (app.opts.init_tabbed_tb) app.prefs.tabbed_toolbars = 1;
     if (app.opts.init_tb_tab >= 0) app.active_tb_tab = app.opts.init_tb_tab;
+    if (app.opts.init_live_spell >= 0) app.prefs.live_spell = (uint8_t)app.opts.init_live_spell;
+    if (app.opts.init_check_inline) app.spell_marks_active = 1;
 
     if (app.opts.init_dpi_x > 0) app.prefs.screen_dpi_x = app.opts.init_dpi_x;
     if (app.opts.init_dpi_y > 0) app.prefs.screen_dpi_y = app.opts.init_dpi_y;

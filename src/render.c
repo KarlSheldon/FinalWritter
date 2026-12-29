@@ -1027,17 +1027,33 @@ static void render_graphic(FwApp *app, const FwGraphic *g, int px, int py)
     }
 }
 
+static void draw_spell_squiggle(FwApp *app, int x0, int x1, int base_y)
+{
+    const uint32_t col = 0xFFD81818U;
+    int px;
+    int thick = (app->zoom_pct >= 150) ? 1 : 0;
+    if (x1 <= x0) return;
+    for (px = x0; px < x1; px++) {
+        int phase = px & 3;
+        int dy = (phase == 1) ? 1 : ((phase == 3) ? -1 : 0);
+        put_px(app, px, base_y + 2 + dy, col);
+        if (thick) put_px(app, px, base_y + 3 + dy, col);
+    }
+}
+
 static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, int page_y)
 {
     const FwDocument *doc = &app->doc;
     const FwLayout *lay = &app->layout;
     int sel_p0 = 0, sel_c0 = 0, sel_p1 = 0, sel_c1 = 0;
     int has_sel = (sec_idx == doc->active_sec) && fw_doc_get_sel(doc, &sel_p0, &sel_c0, &sel_p1, &sel_c1);
+    int do_spell = (app->prefs.live_spell || app->spell_marks_active) && (sec_idx == doc->active_sec);
     int dpi_x = fw_eff_dpi_x(app);
     int dpi_y = fw_eff_dpi_y(app);
     int eff_zoom_y = (app->zoom_pct * dpi_y) / 72;
     int i;
     if (eff_zoom_y < 12) eff_zoom_y = 12;
+    if (do_spell && !app->dict.loaded) fw_spell_load_default(&app->dict);
 
     for (i = 0; i < lay->line_count; i++) {
         const FwLayoutLine *ln = &lay->lines[i];
@@ -1057,10 +1073,13 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
         sy = page_y + fw_dp_to_px_y(app, ln->y_dp + ln->ascent_dp);
         sx = page_x + fw_dp_to_px_x(app, base_dp);
 
-        /* Draw characters with selection highlight */
+        /* Draw characters with selection highlight and optional red spell squiggles */
         c = ln->start_col;
         {
             char prev_ch = 0;
+            int bad_end = -1;
+            int bad_x0 = 0, bad_x1 = 0;
+            int bad_active = 0;
             while (c < ln->end_col) {
                 const FwTextAttr *a = &doc->attrs.items[par->attr_ids[c]];
                 FwTextAttr adj = *a;
@@ -1082,6 +1101,10 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
                     char exp[96];
                     int j = c + 1;
                     const char *ep;
+                    if (bad_active) {
+                        draw_spell_squiggle(app, bad_x0, bad_x1, sy);
+                        bad_active = 0;
+                    }
                     while (j < ln->end_col && par->text[j] != FW_FIELD_END) j++;
                     if (j < ln->end_col) j++;
                     fw_doc_expand_text(doc, pg + doc->setup.first_page_num, par->text + c, j - c, exp, sizeof(exp));
@@ -1095,6 +1118,10 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
                     c = j;
                 } else if (par->text[c] == '\t') {
                     int step = fw_dp_to_px_x(app, 360);
+                    if (bad_active) {
+                        draw_spell_squiggle(app, bad_x0, bad_x1, sy);
+                        bad_active = 0;
+                    }
                     sx = ((sx - page_x) / (step > 4 ? step : 4) + 1) * (step > 4 ? step : 4) + page_x;
                     prev_ch = 0;
                     c++;
@@ -1104,6 +1131,31 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
                                   ? fw_fonts_kern_dp(a, prev_ch, par->text[c]) : 0;
                     int32_t adv_dp = fw_measure_char_dp(a, par->text[c]);
                     int next_px;
+                    int ch_is_word = (isalpha((unsigned char)par->text[c]) || par->text[c] == '\'');
+                    if (do_spell) {
+                        if (ch_is_word && c >= bad_end) {
+                            int ws = c, we = c;
+                            char wbuf[64];
+                            int wl = 0, k;
+                            while (ws > 0 && (isalpha((unsigned char)par->text[ws - 1]) || par->text[ws - 1] == '\'')) ws--;
+                            while (we < par->len && (isalpha((unsigned char)par->text[we]) || par->text[we] == '\'')) we++;
+                            for (k = ws; k < we && wl < 63; k++) wbuf[wl++] = par->text[k];
+                            wbuf[wl] = '\0';
+                            bad_end = we;
+                            if (isalpha((unsigned char)par->text[ws]) &&
+                                fw_spell_should_check_span(par->text, par->len, ws, we) &&
+                                !fw_spell_check_word(&app->dict, wbuf)) {
+                                bad_active = 1;
+                                bad_x0 = sx + fw_dp_to_px_x(app, kdp);
+                                bad_x1 = bad_x0;
+                            } else {
+                                bad_active = 0;
+                            }
+                        } else if (!ch_is_word && bad_active) {
+                            draw_spell_squiggle(app, bad_x0, bad_x1, sy);
+                            bad_active = 0;
+                        }
+                    }
                     if (par->text[c] == ' ' && ln->space_count > 0 && ln->extra_space_dp > 0) {
                         adv_dp += ln->extra_space_dp / ln->space_count;
                     }
@@ -1117,9 +1169,15 @@ static void render_section_lines(FwApp *app, int sec_idx, int pg, int page_x, in
                     next_px = draw_styled_char(app, sx, sy, par->text[c], &adj, eff_zoom_y);
                     (void)next_px;
                     sx += adv_px;
+                    if (do_spell && bad_active && ch_is_word && c < bad_end) {
+                        bad_x1 = sx;
+                    }
                     prev_ch = par->text[c];
                     c++;
                 }
+            }
+            if (bad_active) {
+                draw_spell_squiggle(app, bad_x0, bad_x1, sy);
             }
         }
     }
@@ -1204,6 +1262,19 @@ static void render_status_bar(FwApp *app, int y)
         add_hit(app, x, y + 3, 42, 16, 1, FW_CMD_DPI_CYCLE); x += 45;
     }
 
+    {
+        const char *slbl = app->prefs.live_spell ? "UK:Live" :
+                           (app->spell_marks_active ? "UK:Chk" : "UK:Man");
+        uint32_t sbg = app->prefs.live_spell ? COL_BLUE :
+                       (app->spell_marks_active ? COL_RED : COL_CHROME);
+        uint32_t sfg = (app->prefs.live_spell || app->spell_marks_active) ? COL_WHITE : COL_BLACK;
+        int sact = (app->prefs.live_spell || app->spell_marks_active) ? 1 : 0;
+        draw_bevel(app, x, y + 3, 58, 16, sact, sbg);
+        draw_text_ui(app, x + 5, y + 7, slbl, sfg, 7);
+        add_hit(app, x, y + 3, 58, 16, 1, FW_CMD_TOGGLE_LIVE_SPELL);
+        x += 61;
+    }
+
     if (x + 40 < app->win_w) {
         draw_bevel(app, x, y + 3, app->win_w - x - 4, 16, 1, COL_CHROME);
         draw_text_ui(app, x + 4, y + 7, app->status_msg, COL_BLACK, (app->win_w - x - 12) / 7);
@@ -1212,7 +1283,7 @@ static void render_status_bar(FwApp *app, int y)
 
 static void render_dialog(FwApp *app)
 {
-    int dw = 420, dh = 260, dx, dy, i;
+    int dw = 420, dh = (app->dlg_item_count > 8) ? 284 : 260, dx, dy, i;
     const char *title = "AiWiter";
     if (app->dlg_id == FW_DLG_NONE) return;
     if (dw > app->win_w - 40) dw = app->win_w - 40;
@@ -1426,7 +1497,7 @@ static void render_dialog(FwApp *app)
         add_hit(app, dx + dw / 2 - 40, dy + dh - 34, 80, 22, 4, 99);
     } else {
         /* Option-cycling dialogs (Page Setup, Type Specs, Paragraph, Print, Prefs, Styles, Gfx) */
-        for (i = 0; i < app->dlg_item_count && i < 8; i++) {
+        for (i = 0; i < app->dlg_item_count && i < 9; i++) {
             int ry = dy + 34 + i * 22;
             draw_bevel(app, dx + 20, ry, dw - 40, 19, 0, COL_RULER_BG);
             draw_text_ui(app, dx + 28, ry + 5, app->dlg_items[i], COL_BLACK, (dw - 56) / 7);

@@ -25,11 +25,16 @@ Enable **Toolbars → Tabbed Toolbars** (or **Project → Preferences → Toolba
 
 ### Rulers, Scaling & Status Bar
 - Click anywhere along the **Horizontal Ruler** to place a tab stop using the active alignment (`L`/`R`/`C`/`D`).
-- The **Status Bar** displays `Ln` (vertical inches), `Pos` (horizontal inches), first/prev/next/last page buttons (`|<`, `<`, `>`, `>|`), current `Page X/Y` (click to Go To Page), word count (`W:N`), interactive zoom controls (`[-]` `[100%]` `[+]` `[Fit/FW/FP]`, click zoom percentage to reset 100%, click `Fit` to cycle Fit Width → Fit Page → 100%), optional DPI badge when non-72 DPI, and status messages.
+- The **Status Bar** displays `Ln` (vertical inches), `Pos` (horizontal inches), first/prev/next/last page buttons (`|<`, `<`, `>`, `>|`), current `Page X/Y` (click to Go To Page), word count (`W:N`), interactive zoom controls (`[-]` `[100%]` `[+]` `[Fit/FW/FP]`, click zoom percentage to reset 100%, click `Fit` to cycle Fit Width → Fit Page → 100%), optional DPI badge when non-72 DPI, clickable **`UK:Live` / `UK:Man` / `UK:Chk`** spell mode badge, and status messages.
 - **Display Scaling**: Zoom spans 25%–400% with stepped Zoom In/Out, Fit Page Width, Fit Whole Page, proportional H/V scrollbars, pure-integer 16.8 bilinear ILBM scaling, and DPI/aspect correction (72/96/120/144 DPI plus AGA non-laced 72×36). Configure in **Project → Preferences** (`Screen DPI`), CLI (`--zoom`, `--dpi`), ARexx (`VIEW`, `DPI`), or ToolTypes (`ZOOM=`, `DPI=`).
 
 ### Outline Fonts (`Fonts/` Drawer)
 AiWiter natively renders anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenType CFF (`.otf`)**, and **Compugraphic Intellifont (`.otag` + `CGIF`/`CGI2` `.type`, plus AmigaOS `bullet.library` v39+ bridge)** fonts inside documents using 24.8 fixed-point 4×4 supersampled rasterization and pair kerning. Bundled fonts live in `Fonts/` (see `Fonts/FONTS_LICENSE.txt`) and are demonstrated in `Documents/FontShowcase.fw`. Use **Text → Open Font…** (`R-Amiga+=`) or **Text → Font Picker…** to load or apply fonts.
+
+### UK English Inline Spell Checker (`Dictionaries/` Drawer)
+AiWiter includes an inline **UK English** spell checker backed by `Dictionaries/English_UK.dict` (**72,804** words derived from `wbritish`/SCOWL, with `Dictionaries/DICT_LICENSE.txt` and `User.dict` overrides) that underlines typos and US-only spellings (`color`, `center`, `gray`, `organize`, `favorite`, `dialog`, `catalog`, `defense`, `traveling`, `canceled`, etc.) with a vivid **red wavy underline** beneath the baseline. Try `Documents/UKSpellDemo.fw` to preview valid UK spellings alongside flagged mistakes.
+- **Live mode (while working)** — enabled by default (`LIVE_SPELL=1`). Toggle with **Extras → Live Spell Check (UK)**, **Project → Preferences → UK Spell**, the status-bar **`UK:Live`/`UK:Man`** badge, CLI `--live-spell` / `--manual-spell`, ToolType `LIVESPELL=YES|NO`, or ARexx `LIVESPELL ON|OFF|TOGGLE`.
+- **Manual mode (after working)** — switch Live mode off to write without underlines, then run **Extras → Check Spelling Inline** (or ARexx `CHECKINLINE` / CLI `--check-inline`) to mark issues in red (`UK:Chk`), or **Extras → Speller…** (`F7`) to step through UK suggestions (`color→colour`, `teh→the`, `speling→spelling`). Clear underlines with **Extras → Clear Spell Marks** (or ARexx `CLEARSPELL`).
 
 ## 2. Menus Reference
 
@@ -41,7 +46,7 @@ AiWiter natively renders anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenType C
 | **Toolbars** | Tabbed Toolbars (1 row/tab), Action Toolbar, Format Toolbar, Drawing Toolbar (independent checkmarks), Show All Toolbars, Hide All Toolbars |
 | **Text** | Open Font…, Font Picker…, SoftSerif/SoftSans/Topaz/Courier, Normal/Bold/Italic/Underline/StrikeThru, Type Specs, Paragraph & Tabs |
 | **Graphics** | Insert ILBM, Settings, Bring To Front, Send To Back, Lock, Unlock, Delete Object |
-| **Extras** | Find, Replace, Speller, Thesaurus, Sort Ascending/Descending, Statistics, Help (`F1`) |
+| **Extras** | Find, Replace, Speller (`F7`), Check Spelling Inline, Clear Spell Marks, Live Spell Check (UK), Thesaurus, Sort Ascending/Descending, Statistics, Help (`F1`) |
 | **Styles** | Define, No Style, Body Text, Headline, Subhead 1, Subhead 2, Promote/Demote Outline |
 | **ARexx** | Other…, `AMacro_1`–`AMacro_5` |
 
@@ -59,7 +64,7 @@ AiWiter natively renders anti-aliased **TrueType (`.ttf`/`.ttc`)**, **OpenType C
 
 ## 4. ARexx Commands (RC: 0=OK, 5=Warn, 10=Fail, 20=Args, 100=Unknown)
 
-`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
+`NEW`, `OPEN <file>`, `SAVE [file]`, `SAVEAS <file>`, `EXPORTPDF <file>`, `EXPORTDOCX|SAVEDOCX <file>`, `EXPORTRTF|SAVERTF <file>`, `EXPORTASCII <file>`, `EXPORTPS <file>`, `PRINT [file]`, `TYPE <text>`, `NEWLINE`, `DELETE`, `CUT`, `COPY`, `PASTE`, `SELECTALL`, `INSERTDATE`, `INSERTTIME`, `INSERTPAGEBREAK`, `OPENFONT <path>`, `FONT <name>`, `FONTSIZE <pt>`, `STYLE <BOLD|ITALIC|UNDERLINE|NORMAL>`, `ALIGN <LEFT|CENTER|RIGHT|FULL>`, `SPACING <1|1.5|2>`, `APPLYSTYLE <name>`, `FIND <text>`, `REPLACE <old> <new>`, `SORT <ASC|DESC>`, `GOTOPAGE <n>`, `VIEW <25..400|FITWIDTH|FITPAGE>`, `DPI <x> [y]`, `TOOLBAR <ACTION|FORMAT|DRAW|ALL|TABBED> <ON|OFF|TOGGLE>`, `TOOLBAR TAB <ACTION|FORMAT|DRAW>`, `LIVESPELL <ON|OFF|TOGGLE>`, `CHECKINLINE`, `CLEARSPELL`, `STATISTICS`, `SPELLCHECK`, `QUIT`.
 
 ## 5. Cursor Key Functions
 

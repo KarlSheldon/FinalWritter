@@ -163,6 +163,7 @@ def main():
             "FORMATBAR=YES",
             "DRAWBAR=YES",
             "TABBEDBARS=NO",
+            "LIVESPELL=YES",
             "WINMENU=YES",
             "DOCDRAWER=Documents",
             "GFXDRAWER=ClipArt",

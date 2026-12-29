@@ -362,6 +362,37 @@ int fw_arexx_exec(FwApp *app, const char *cmd_line, char *reply, size_t reply_ca
         if (reply && reply_cap) fw_strlcpy(reply, "OK", reply_cap);
         return 0;
     }
+    if (fw_strcasecmp(cmd, "LIVESPELL") == 0) {
+        if (fw_strcasecmp(arg, "ON") == 0 || strcmp(arg, "1") == 0) {
+            app->prefs.live_spell = 1;
+            app->spell_marks_active = 0;
+        } else if (fw_strcasecmp(arg, "OFF") == 0 || strcmp(arg, "0") == 0) {
+            app->prefs.live_spell = 0;
+            app->spell_marks_active = 0;
+        } else if (fw_strcasecmp(arg, "TOGGLE") == 0 || !arg[0]) {
+            fw_exec_command(app, FW_CMD_TOGGLE_LIVE_SPELL);
+            if (reply && reply_cap) snprintf(reply, reply_cap, "%s", app->prefs.live_spell ? "ON" : "OFF");
+            return 0;
+        } else {
+            return 20;
+        }
+        app->dirty_render = 1;
+        fw_ui_sync_chrome(app);
+        if (reply && reply_cap) snprintf(reply, reply_cap, "%s", app->prefs.live_spell ? "ON" : "OFF");
+        return 0;
+    }
+    if (fw_strcasecmp(cmd, "CHECKINLINE") == 0) {
+        int cnt;
+        fw_exec_command(app, FW_CMD_SPELL_CHECK_NOW);
+        cnt = fw_spell_count_errors(&app->dict, &app->doc);
+        if (reply && reply_cap) snprintf(reply, reply_cap, "ISSUES %d", cnt);
+        return cnt > 0 ? 5 : 0;
+    }
+    if (fw_strcasecmp(cmd, "CLEARSPELL") == 0) {
+        fw_exec_command(app, FW_CMD_SPELL_CLEAR_MARKS);
+        if (reply && reply_cap) fw_strlcpy(reply, "OK", reply_cap);
+        return 0;
+    }
     if (fw_strcasecmp(cmd, "QUIT") == 0) {
         app->running = 0;
         return 0;

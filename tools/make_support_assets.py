@@ -278,21 +278,90 @@ def make_dictionaries(droot):
         "leading","baseline","ascent","descent","bold","italic","roman","oblique","condense",
         "expand","serif","sans","monospace","proportional","typeface","family","weight","slant"
     ]
+    us_only_stop = {
+        "airplane","aluminum","analyze","analyzed","analyzes","analyzing",
+        "behavior","behaviors","canceled","canceling","catalog","catalogs",
+        "center","centered","centering","centers","centimeter","centimeters",
+        "color","colored","colorful","coloring","colors",
+        "customize","customized","customizes","customizing",
+        "defense","defenses","dialog","dialogs",
+        "favor","favored","favorite","favorites","favors",
+        "fiber","fibers","flavor","flavored","flavors",
+        "gray","grays","honor","honored","honors","humor","humors",
+        "jewelry","kilometer","kilometers",
+        "labor","labored","labors","liter","liters",
+        "meter","meters","millimeter","millimeters",
+        "neighbor","neighborhood","neighbors",
+        "offense","offenses","optimize","optimized","optimizes","optimizing",
+        "organization","organizations","organize","organized","organizes","organizing",
+        "realize","realized","realizes","realizing",
+        "recognize","recognized","recognizes","recognizing",
+        "theater","theaters","traveled","traveling",
+    }
+    uk_extra = [
+        "aeroplane","aluminium","analyse","analysed","autumn","behaviour","biscuit",
+        "cancelled","cancelling","catalogue","centimetre","centimetres","centre",
+        "centred","centres","centring","cff","cheque","colour","coloured","colourful",
+        "colours","csv","customise","customised","defence","dialogue","docx","dpi",
+        "dragging","embedded","favour","favourite","favourites","fibre","flavour",
+        "fpu","grey","holiday","honour","humour","inline","intellifont","jewellery",
+        "justifications","kerb","kerning","kilometre","kilometres","labour","learnt",
+        "licence","litre","litres","lorry","markers","maths","metre","metres",
+        "millimetre","millimetres","neighbour","offence","opentype","optimise",
+        "optimised","organise","organised","organisation","organisations","otf","pdf",
+        "petrol","practise","programme","programmes","queue","realise","realised",
+        "recognise","recognised","snaking","speller","spelt","theatre","theatres",
+        "travelled","travelling","truetype","ttf","tyre","uk","whilst","amongst",
+        "cheques","colours","dialogues","favourites","programmes","organisations",
+    ]
+    base_words = [w for w in base_words if w not in us_only_stop]
     words.update(base_words)
-    for sys_dict in ("/usr/share/dict/words", "/usr/share/dict/american-english"):
+    words.update(uk_extra)
+
+    uk_words = set(words)
+    uk_src = None
+    for sys_dict in ("/usr/share/dict/british-english",):
         if os.path.exists(sys_dict):
+            uk_src = sys_dict
             with open(sys_dict, "r", encoding="latin1", errors="ignore") as f:
-                count = 0
                 for line in f:
-                    w = line.strip().lower()
-                    if 2 <= len(w) <= 14 and w.isalpha() and w.isascii():
-                        if count % 25 == 0:
-                            words.add(w)
-                        count += 1
+                    w = line.strip()
+                    if not w:
+                        continue
+                    wl = w.lower()
+                    if 2 <= len(wl) <= 16 and wl.isalpha() and wl.isascii() and wl not in us_only_stop:
+                        uk_words.add(wl)
             break
-    with open(os.path.join(droot, "English.dict"), "w") as f:
-        for w in sorted(words):
+
+    # Remove any US-only words that may have crept in
+    uk_words.difference_update(us_only_stop)
+
+    # Full UK English dictionary (loaded first by AiWiter)
+    with open(os.path.join(droot, "English_UK.dict"), "w") as f:
+        for w in sorted(uk_words):
             f.write(w + "\n")
+
+    # Compact fallback dictionary (also strictly UK-aligned)
+    compact_words = set(words)
+    compact_words.difference_update(us_only_stop)
+    with open(os.path.join(droot, "English.dict"), "w") as f:
+        for w in sorted(compact_words):
+            f.write(w + "\n")
+
+    # Redistributable licence notice for wbritish/SCOWL word list
+    lic_path = os.path.join(droot, "DICT_LICENSE.txt")
+    if uk_src and os.path.exists("/usr/share/doc/wbritish/copyright"):
+        with open("/usr/share/doc/wbritish/copyright", "r", encoding="utf-8", errors="ignore") as src, \
+             open(lic_path, "w", encoding="utf-8") as dst:
+            dst.write("AiWiter Dictionaries/English_UK.dict - Licence & Attribution\n")
+            dst.write("Derived from Debian package wbritish (SCOWL British English word list),\n")
+            dst.write("filtered to lowercase ASCII alphabetic tokens (2..16 chars) with US-only\n")
+            dst.write("variant exclusions and AiWiter technical terms added.\n\n")
+            dst.write(src.read())
+    else:
+        with open(lic_path, "w", encoding="utf-8") as dst:
+            dst.write("AiWiter UK English Dictionary - built-in curated UK English wordlist.\n")
+
     with open(os.path.join(droot, "User.dict"), "w") as f:
         f.write("# AiWiter User Dictionary\namigaos\naiwiter\nrtg\naga\ncybergraphx\n")
     thes = [
@@ -893,6 +962,25 @@ def main():
         f.write("Bob Vance,Bob,Berlin,Retro Expo,A4000/060\n")
         f.write("Carol Lin,Carol,San Jose,Workshop,A3000/060\n")
 
+    # UKSpellDemo.fw - demonstrates live and manual inline UK English spell checking
+    uk_lines = [
+        (pack_pfmt(align=1, style_id=2), "UK English Spell Checker Demo", 1),
+        (pack_pfmt(align=1, style_id=4), "Live (While Working) & Manual (After Working) Modes", 2),
+        (pack_pfmt(align=0, style_id=0), "", 0),
+        (pack_pfmt(align=0, style_id=0), "Valid UK English (no red underlines):", 3),
+        (pack_pfmt(align=0, style_id=0), "Our favourite organisation in the city centre chose a grey and blue colour scheme whilst travelling to the theatre programme.", 0),
+        (pack_pfmt(align=0, style_id=0), "", 0),
+        (pack_pfmt(align=0, style_id=0), "Typos & US-only spellings (underlined in red):", 3),
+        (pack_pfmt(align=0, style_id=0), "This line has teh speling mistke and US spellings like color, center, organize, favorite, gray, and recieve.", 0),
+        (pack_pfmt(align=0, style_id=0), "", 0),
+        (pack_pfmt(align=0, style_id=0), "How to switch modes:", 3),
+        (pack_pfmt(align=0, style_id=0), "Toggle Extras -> Live Spell Check (UK) for live checking while working, or use Extras -> Check Spelling Inline / Speller (F7) after working.", 0),
+        (pack_pfmt(align=0, style_id=0), "", 0),
+        (pack_pfmt(align=0, style_id=0), "You can also click the UK:Live / UK:Man / UK:Chk badge on the status bar.", 5),
+    ]
+    uk_body = [(pf, txt, [aid] * len(txt)) for pf, txt, aid in uk_lines]
+    write_swrt(os.path.join(root, "Documents", "UKSpellDemo.fw"), attrs, styles, [uk_body, empty, empty, header, footer], fonts=doc_fonts)
+
     # ARexx macro scripts
     arexx_dir = os.path.join(root, "ARexx")
     os.makedirs(arexx_dir, exist_ok=True)
@@ -912,7 +1000,7 @@ def main():
     os.makedirs(prefs_dir, exist_ok=True)
     with open(os.path.join(prefs_dir, "AiWiter.prefs"), "w") as f:
         f.write("# AiWiter 1.0 Preferences\n")
-        f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nSHOW_TB_ACTION=1\nSHOW_TB_FORMAT=1\nSHOW_TB_DRAW=1\nTABBED_TOOLBARS=0\nMAKE_BACKUP=1\n")
+        f.write("UNITS=0\nRULER_MODE=2\nSHOW_GUIDES=1\nSHOW_TB_ACTION=1\nSHOW_TB_FORMAT=1\nSHOW_TB_DRAW=1\nTABBED_TOOLBARS=0\nLIVE_SPELL=1\nMAKE_BACKUP=1\n")
         f.write("NO_ICON=0\nAUTO_SUGGEST=1\nHYPHEN_DEFAULT=0\nASCII_WRAP=72\n")
         f.write("DOCDRAWER=Documents\nGFXDRAWER=ClipArt\nMACRODRAWER=ARexx\nFONTDRAWER=Fonts\n")
 

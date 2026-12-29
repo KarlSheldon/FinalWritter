@@ -149,6 +149,7 @@ void fw_default_prefs(FwPrefs *p)
     p->show_tb_format  = 1;
     p->show_tb_draw    = 1;
     p->tabbed_toolbars = 0;
+    p->live_spell      = 1;
     p->make_backup     = 1;
     p->no_icon         = 0;
     p->auto_suggest    = 1;
